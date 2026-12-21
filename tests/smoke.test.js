@@ -280,6 +280,62 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   ok(!(await overflow(p)), "no sideways scroll: buyer page");
   await p.context().close();
 
+  console.log("cost estimate");
+  p = await page("#q");
+  ok((await p.locator(".est-line").count()) === 1 && /₪[\d,]+–₪[\d,]+/.test(await p.textContent(".est-line")), "next service shows a cost range on the home screen");
+  await p.click('[data-nav="service"]'); await p.waitForTimeout(400);
+  ok((await p.locator(".est-row").count()) >= 1, "service tab lists upcoming costs");
+  await p.locator(".est-row").first().click(); await p.waitForTimeout(300);
+  ok(/סוג הטיפול/.test(await p.textContent("#mbody")) && /הערכה בלבד/.test(await p.textContent("#mbody")), "estimate details and disclaimer");
+  await p.context().close();
+
+  console.log("temporary car");
+  p = await page("#q");
+  await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=rentNew]"); await p.waitForTimeout(300);
+  await p.fill("#rMk", "יונדאי"); await p.fill("#rMd", "i20"); await p.fill("#rO", "12000"); await p.fill("#rPd", "150");
+  await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 3); document.querySelector("#rE").value = d.toISOString().slice(0, 10); });
+  await p.click("#rf button[type=submit]"); await p.waitForTimeout(1200);
+  ok(/מצב רכב חלופי/.test(await p.textContent("#banner")), "temporary car mode is on");
+  ok(await p.evaluate(() => __rows.filter((r) => r.collection === "reminder" && String(r.data.carId).startsWith("rent:")).length === 2), "return and fill-up reminders for the temporary car");
+  ok(await p.evaluate(() => (__rows.find((r) => r.collection === "garage" && r.id === "car").data.accidents || []).length === 1), "accident recorded on your own car");
+  ok(await p.evaluate(() => !__rows.some((r) => r.collection === "garage" && r.id !== "car")), "temporary car is not added to the garage");
+  await p.click("[data-act=quick]"); await p.waitForTimeout(250);
+  await p.click("[data-act=close]");
+  await p.click("#banner [data-act=rentReturn]"); await p.waitForTimeout(300);
+  await p.fill("#rrO", "12400"); await p.selectOption("#rrF", "2"); await p.waitForTimeout(100);
+  ok(/דלק חסר/.test(await p.textContent("#rrW")), "warns about returning with less fuel");
+  await p.click("#rr button[type=submit]"); await p.waitForTimeout(1000);
+  ok(/400 ק״מ/.test(await p.textContent("#mbody")) && /₪150 ליום/.test(await p.textContent("#mbody")), "return summary");
+  ok(await p.evaluate(() => localStorage.getItem("cj-car") === "car" && !__rows.some((r) => r.collection === "reminder" && String(r.data.carId).startsWith("rent:"))), "back to your car, temporary reminders removed");
+  await p.context().close();
+
+  console.log("selling: valuation, transfer, claim");
+  p = await page("#q");
+  await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=valuation]");
+  ok(await until(p, () => /שווי משוער/.test(document.querySelector("#valOut").innerText)), "valuation from the list price");
+  const val = await p.evaluate(() => document.querySelector(".val-prices .main b").innerText.replace(/\D/g, "") * 1);
+  ok(val > 60000 && val < 120000, "valuation is in a sensible range", val);
+  ok(/היה רכב ליסינג/.test(await p.textContent("#valOut")) && /2 ידיים/.test(await p.textContent("#valOut")), "owners from the ministry lower the price");
+  await p.click(".formacts [data-act=transfer]"); await p.waitForTimeout(500); await p.click("#trGo");
+  ok(await until(p, () => /ABCD-2345-WXYZ/.test(document.querySelector("#trOut").innerText)), "seller gets a transfer code");
+  await p.click("[data-act=close]"); await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=claim]"); await p.waitForTimeout(300);
+  await p.fill("#clC", "wrong"); await p.click("#clGo"); await p.waitForTimeout(400);
+  ok(/לא נמצא/.test(await p.textContent("#clOut")), "wrong code is refused");
+  await p.fill("#clC", "QQQQ-2222-RRRR"); await p.click("#clGo"); await p.waitForTimeout(400);
+  ok(/מאזדה 3/.test(await p.textContent("#clOut")), "buyer sees what is coming");
+  await p.click("#clGo"); await p.waitForTimeout(1500);
+  ok(await p.evaluate(() => localStorage.getItem("cj-car") === "car2"), "buyer gets the car");
+  await p.click('[data-nav="service"]'); await p.waitForTimeout(400);
+  ok(/בעלים קודמים/.test(await p.textContent("#view")), "previous owner's services are marked");
+  await p.context().close();
+
+  console.log("legal pages");
+  for (const f of ["accessibility.html", "privacy.html", "terms.html"]) {
+    p = await page("", { url: "file://" + path.resolve(__dirname, "../" + f), wait: 200 });
+    ok((await p.evaluate(() => document.documentElement.lang)) === "he" && !(await overflow(p)), f + " opens");
+    await p.context().close();
+  }
+
   console.log("admin screen");
   p = await page("#q", { url: ADMIN, wait: 1500 });
   ok((await p.evaluate(() => document.querySelectorAll(".kpi").length)) >= 4, "admin overview");

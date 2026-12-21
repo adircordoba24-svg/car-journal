@@ -90,15 +90,18 @@ function iconFor(title,kind){
 }
 
 /* ---------- state ---------- */
-const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person'];
+const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person','rental'];
 const S={car:null,cars:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:null,ready:new Set(),offline:false};
-const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[]};
+const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[],rental:[]};
 let MAX_CARS=2,PLAN='private';
 let CAR='car';try{CAR=localStorage.getItem('cj-car')||'car';}catch(e){}
 function applyCar(){
   const cars=[...RAW.garage].sort((a,b)=>a.id==='car'?-1:b.id==='car'?1:(a.createdAt||0)-(b.createdAt||0));
-  if(cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
-  S.cars=cars;S.car=cars.find(c=>c.id===CAR)||null;
+  // a temporary car (replacement, rental, abroad) is kept apart from the garage: its id is "rent:<doc id>"
+  const rent=String(CAR).startsWith('rent:')?RAW.rental.find(x=>'rent:'+x.id===CAR&&x.active):null;
+  if(String(CAR).startsWith('rent:')&&!rent&&S.ready.has('rental'))CAR=(cars[0]&&cars[0].id)||'car';
+  if(!rent&&cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
+  S.cars=cars;S.car=rent?Object.assign({},rent,{id:CAR,temp:true,odometer:n(rent.odometer)||n(rent.startOdo)||0}):(cars.find(c=>c.id===CAR)||null);
   for(const c of ['fuel','service','expense','reminder','paper'])S[c]=RAW[c].filter(r=>(r.carId||'car')===CAR||r.carId==='*');
   S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;
 }
@@ -203,10 +206,12 @@ async function boot(){
   window.claude.use('sample').then(async s=>{sample=s; if(s){try{const l=await s.limits();imgOK=!!l?.images;}catch(e){}} render();}).catch(()=>{});
 }
 const col=c=>db.collection(c);
-async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'?{}:{carId:CAR},data)); }
-async function updRec(c,id,data){ return col(c).doc(id).update(data); }
-async function setRec(c,id,data){ return col(c).doc(id).set(data); }
-async function delRec(c,id){ return col(c).doc(id).delete(); }
+// writes to the temporary car go to its own collection
+const tgt=(c,id)=>c==='garage'&&String(id).startsWith('rent:')?['rental',String(id).slice(5)]:[c,id];
+async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'||c==='rental'?{}:{carId:CAR},data)); }
+async function updRec(c,id,data){ const [k,i]=tgt(c,id); return col(k).doc(i).update(data); }
+async function setRec(c,id,data){ const [k,i]=tgt(c,id); if(k==='rental'){const {id:_x,temp:_t,...rest}=data;data=rest;} return col(k).doc(i).set(data); }
+async function delRec(c,id){ const [k,i]=tgt(c,id); return col(k).doc(i).delete(); }
 async function bumpOdo(v){
   v=n(v); if(!v||!S.car) return;
   if(v>(n(S.car.odometer)||0)) await updRec('garage',S.car.id,{odometer:v,odoUpdatedAt:today()});
@@ -391,6 +396,7 @@ function renderBanner(){
   if(S.offline&&!S.noDb){b.innerHTML=`<div class="banner warn">המאגר לא עונה כרגע, ייתכן שהנתונים שמוצגים לא מעודכנים. השינויים יישמרו כשהחיבור יחזור.</div>`;return;}
   if(S.car?.example){b.innerHTML=`<div class="banner"><span><b>אלה נתוני דוגמה</b> כדי שתראה איך היומן עובד. כשתגדיר את הרכב שלך, הדוגמאות יימחקו.</span><button class="btn primary sm" data-act="setup">${I('edit')}הגדרת הרכב שלי</button></div>`;return;}
   if(!S.car&&S.ready.size===COLS.length){maybeOnboard();b.innerHTML=`<div class="banner"><span><b>ברוך הבא.</b> נתחיל בפרטי הרכב ובקילומטראז׳ הנוכחי.</span><button class="btn primary sm" data-act="onboard">${I('plus')}הגדרת הרכב</button></div>`;return;}
+  {const rb=rentalBanner();if(rb){b.innerHTML=rb;return;}}
   {let dis=false;try{dis=localStorage.getItem('cj-install-hint')==='1';}catch(e){}
    const ios=/iPad|iPhone|iPod/.test(navigator.userAgent),standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
    if(S.car&&view==='home'&&ios&&!standalone&&!dis){b.innerHTML=`<div class="banner"><span><b>התקן את היומן בטלפון.</b> ככה הוא נפתח כמו אפליקציה ושולח התראות לפני טיפול, טסט וביטוח.</span><span style="display:flex;gap:6px"><button class="btn primary sm" data-act="installHint">איך?</button><button class="btn ghost sm" data-act="installHintX" aria-label="סגירה">✕</button></span></div>`;return;}}
@@ -425,11 +431,12 @@ function vHomeMobile(){
   return `${homeIntro()}
   <section class="card m m-hero">
     <div class="m-car"><div style="min-width:0"><div class="eyebrow">${esc(car.nickname||'הרכב שלי')}</div><div class="m-carname">${esc([car.make,car.model].filter(Boolean).join(' ')||'רכב חדש')}</div></div>${plate(car.plate)}</div>
-    <button class="m-odo" data-act="odo" aria-label="עדכון מד אוץ">${odoRoll(o)}<span class="m-odo-edit">${I('edit')}</span></button>
+    <button class="m-odo" data-act="odo">${odoRoll(o)}<span class="sr">, עדכון מד אוץ</span><span class="m-odo-edit">${I('edit')}</span></button>
     <div class="m-next">
       ${top?`<button class="m-tile" data-nav="reminder" data-s="${top.st.status}">${miniRing(top.st)}<span class="m-tile-txt"><span class="eyebrow">טיפול הבא</span><b>${esc(top.r.title)}</b><span class="pill ${top.st.status}">${esc(top.st.label)}</span></span></button>`:''}
       ${ck?`<div class="m-tile" data-s="${ck.st.status}">${miniRing(ck.st)}<span class="m-tile-txt"><span class="eyebrow">בדיקה הבאה</span><b>${esc(ck.r.title)}</b><button class="btn sm" data-act="done" data-id="${ck.r.id}">${I('check')}בדקתי</button></span></div>`:''}
     </div>
+    ${top&&top.r.kind==='service'?estLine(top.r):''}
   </section>
   <section class="m m-actions four">
     <button class="m-act primary" data-act="fuelQuick">${I('fuel')}<span>תדלוק</span></button>
@@ -439,7 +446,7 @@ function vHomeMobile(){
   </section>
   ${noKmBanner('m')}
   ${healthCard()}
-  <section class="m m-kpis" aria-label="נתונים">
+  <section class="m m-kpis" aria-label="נתונים" role="region" tabindex="0">
     <div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}</div><div class="d">${eff?'ממוצע':'אחרי 2 מילויים מלאים'}</div></div>
     <div class="card kpi"><div class="eyebrow">החודש</div><div class="v">${ils(mSpend)}</div><div class="d">הוצאות</div></div>
     <div class="card kpi"><div class="eyebrow">טסט</div><div class="v">${docs&&docs.st.daysLeft!==null?(docs.st.daysLeft<0?'עבר':docs.st.daysLeft):'—'}${docs&&docs.st.daysLeft>=0?'<small>ימים</small>':''}</div><div class="d">${docs?'עד '+fmtD(docs.st.dueDate):''}</div></div>
@@ -485,7 +492,7 @@ function vHome(){
       ${top?gauge(top.st,top.r):`<div class="empty">אין טיפולים מתוזמנים</div>`}
       <div class="gauge-info">
         <div class="eyebrow">הטיפול הקרוב</div>
-        ${top?`<h3>${esc(top.r.title)}</h3><div class="when">${esc(top.st.label)}${top.st.dueDate?` · משוער ל־${fmtD(top.st.dueDate)}`:''}</div>
+        ${top?`<h3>${esc(top.r.title)}</h3><div class="when">${esc(top.st.label)}${top.st.dueDate?` · משוער ל־${fmtD(top.st.dueDate)}`:''}</div>${top.r.kind==='service'?estLine(top.r):''}
         <div class="acts"><button class="btn primary sm" data-act="done" data-id="${top.r.id}">${I('check')}סימון כבוצע</button><button class="btn sm" data-act="snooze" data-id="${top.r.id}">${I('clock')}דחייה</button><button class="btn sm" data-act="cal" data-id="${top.r.id}">${I('cal')}${mcp?'ליומן Google':'ליומן'}</button></div>`
         :`<h3>הכול מסודר</h3><div class="when">הוסף תזכורת או בקש מהסוכן לבנות תוכנית טיפולים</div><div class="acts"><button class="btn sm" data-nav="agents">${I('spark')}תוכנית טיפולים</button></div>`}
       </div>
@@ -558,10 +565,11 @@ function vService(){
   <div class="sec-title"><h2>טיפולים</h2><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="report">${I('doc')}דוח היסטוריה (PDF)</button><button class="btn primary" data-act="serviceForm">${I('plus')}רישום טיפול</button></span></div>
   <section class="two" style="margin-top:0">
     <div class="card"><div class="card-head"><h2>היסטוריית טיפולים</h2><span class="small muted">${rows.length} טיפולים · ${ils(tot)}</span></div>
-      <div class="feed">${rows.map(r=>`<div class="fitem"><div class="ic">${I('wrench')}</div><div style="min-width:0"><div class="rtitle">${esc(r.title)}</div><div class="rsub">${fmtD(r.date)} · ${km(r.odo)} ק״מ${r.garage?' · '+esc(r.garage):''}</div>${r.note?`<div class="rsub" style="margin-top:3px">${esc(r.note)}</div>`:''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="amt">${ils(r.cost)}</span><div class="rowacts">${rcptChip(r.receipt)}<button class="mini" data-act="serviceForm" data-id="${r.id}" aria-label="עריכה">${I('edit')}</button><button class="mini" data-act="del" data-col="service" data-id="${r.id}" aria-label="מחיקה">${I('trash')}</button></div></div></div>`).join('')||'<div class="empty"><b>אין טיפולים רשומים</b>תעד טיפול במוסך כדי לעקוב אחרי ההיסטוריה של הרכב</div>'}</div></div>
+      <div class="feed">${rows.map(r=>`<div class="fitem"><div class="ic">${I('wrench')}</div><div style="min-width:0"><div class="rtitle">${esc(r.title)}${r.prevOwner?'<span class="prev-owner">בעלים קודמים</span>':''}</div><div class="rsub">${fmtD(r.date)} · ${km(r.odo)} ק״מ${r.garage?' · '+esc(r.garage):''}</div>${r.note?`<div class="rsub" style="margin-top:3px">${esc(r.note)}</div>`:''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="amt">${ils(r.cost)}</span><div class="rowacts">${rcptChip(r.receipt)}<button class="mini" data-act="serviceForm" data-id="${r.id}" aria-label="עריכה">${I('edit')}</button><button class="mini" data-act="del" data-col="service" data-id="${r.id}" aria-label="מחיקה">${I('trash')}</button></div></div></div>`).join('')||'<div class="empty"><b>אין טיפולים רשומים</b>תעד טיפול במוסך כדי לעקוב אחרי ההיסטוריה של הרכב</div>'}</div></div>
     <div class="card"><div class="card-head"><h2>לוח טיפולים</h2><button class="link" data-act="remForm" data-kind="service">הוספה</button></div>
       <div class="rlist">${sched.map(x=>remRow(x,true)).join('')||'<div class="empty">אין טיפולים מתוזמנים</div>'}</div></div>
   </section>
+  ${estimateCard()}
   ${checksCard()}`;
 }
 
@@ -1060,6 +1068,7 @@ async function accountSheet(){
       <button type="button" data-act="restore">${I('undo')}שחזור מגיבוי</button>
       <a href="privacy.html" target="_blank" rel="noopener">${I('shield')}מדיניות פרטיות</a>
       <a href="terms.html" target="_blank" rel="noopener">${I('list')}תנאי שימוש</a>
+      <a href="accessibility.html" target="_blank" rel="noopener">${I('check')}הצהרת נגישות</a>
       <button type="button" id="acOut">${I('send')}התנתקות</button>
       <button type="button" id="acDel" class="danger">${I('trash')}מחיקת החשבון</button>
     </div></div>`,root=>{
@@ -1557,9 +1566,14 @@ function carSheet(){
     ${isBiz()&&S.cars.length>1?`<button type="button" class="btn block" id="carFleet">${I('grid')}כל הצי במסך אחד</button>`:''}
     <div class="carlist">${list}</div>
     ${canAdd?`<button type="button" class="btn primary block" id="carAdd">${I('plus')}הוספת רכב${PLAN==='business'?'':' שני'}</button>`:`<p class="small muted" style="margin:0">${PLAN==='business'?`החשבון העסקי שלך כולל עד ${MAX_CARS} רכבים.`:`חשבון פרטי כולל עד ${MAX_CARS} רכבים. מנהל יותר רכבים, לעסק או למשפחה? <button type="button" class="linkbtn" data-act="bizAsk">חשבון עסקי</button>`}</p>`}
-    ${S.car&&!S.car.example&&window.cjSB?`<button type="button" class="btn block" data-act="govInfo">${I('search')}נתוני משרד התחבורה וריקולים</button>`:''}
-    ${S.car&&!S.car.example?`<button type="button" class="btn block" data-act="report">${I('doc')}דוח היסטוריה של ${esc(carName(S.car))} (PDF)</button>`:''}
-    ${S.cars.length>1&&S.car?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
+    ${(()=>{const act=activeRentals();const past=RAW.rental.filter(r=>!r.active).length;
+      return `<div class="car-temp"><div class="eyebrow" style="margin-bottom:6px">רכב זמני</div>${act.map(r=>`<button type="button" class="caropt ${'rent:'+r.id===CAR?'on':''}" data-act="rentGo" data-id="${esc(r.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(rentName(r))}</b><span>${esc(RENT_KIND[r.kind]||'')}${r.end?` · להחזרה ${fmtD(r.end)}`:''}</span></div>${'rent:'+r.id===CAR?`<span class="chk">${I('check')}</span>`:''}</button>`).join('')}
+      ${act.length?'':`<button type="button" class="btn block" data-act="rentNew">${I('plus')}רכב חלופי, השכרה או רכב שאול</button>`}${past?`<button type="button" class="linkbtn" data-act="rentHist" style="margin-top:6px">רכבים זמניים קודמים (${past})</button>`:''}</div>`;})()}
+    ${S.car&&!S.car.example&&!S.car.temp?`<div class="car-sell"><div class="eyebrow" style="margin-bottom:6px">מכירה</div><div class="stack" style="gap:8px"><button type="button" class="btn block" data-act="valuation">${I('chart')}כמה שווה ה${esc(carName(S.car))}?</button><button type="button" class="btn block" data-act="transfer">${I('send')}מכרתי את הרכב: העברת ההיסטוריה לקונה</button></div></div>`:''}
+    ${window.cjSB?`<button type="button" class="linkbtn" data-act="claim">קיבלת קוד העברה מהבעלים הקודמים?</button>`:''}
+    ${S.car&&!S.car.example&&!S.car.temp&&window.cjSB?`<button type="button" class="btn block" data-act="govInfo">${I('search')}נתוני משרד התחבורה וריקולים</button>`:''}
+    ${S.car&&!S.car.example&&!S.car.temp?`<button type="button" class="btn block" data-act="report">${I('doc')}דוח היסטוריה של ${esc(carName(S.car))} (PDF)</button>`:''}
+    ${S.cars.length>1&&S.car&&!S.car.temp?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
   </div>`,root=>{
     root.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{closeModal();switchCar(b.dataset.car);});
     const a=root.querySelector('#carAdd');if(a)a.onclick=()=>{closeModal();let id='car';for(let i=2;S.cars.some(c=>c.id===id);i++)id='car'+i;onboarding(2,{carId:id});};
@@ -2495,8 +2509,8 @@ const ODO_SHOWN={};
 function odoRoll(v){
   const s=String(Math.round(v||0)).padStart(6,'0');const prev=ODO_SHOWN[CAR];
   const from=prev==null?'000000':String(Math.round(prev)).padStart(6,'0');let lead=true;
-  return `<div class="odo-digits roll" aria-label="${km(v)} קילומטר" data-to="${s}">${[...s].map((c,i)=>{if(c!=='0')lead=false;
-    return `<span class="${lead?'lead':''}" aria-hidden="true"><b class="strip" style="--d:${reduceMotion()?c:from[i]}">${'0123456789'.split('').map(x=>`<i>${x}</i>`).join('')}</b></span>`;}).join('')}<em>ק״מ</em></div>`;
+  return `<div class="odo-digits roll" role="img" aria-label="${km(v)} ק״מ" data-to="${s}">${[...s].map((c,i)=>{if(c!=='0')lead=false;
+    return `<span class="${lead?'lead':''}" aria-hidden="true"><b class="strip" style="--d:${reduceMotion()?c:from[i]}">${'0123456789'.split('').map(x=>`<i>${x}</i>`).join('')}</b></span>`;}).join('')}<em aria-hidden="true">ק״מ</em></div>`;
 }
 function rollOdos(){
   const els=document.querySelectorAll('.odo-digits.roll[data-to]');if(!els.length)return;
@@ -2524,6 +2538,7 @@ function carHealth(){
 }
 const HEALTH_SHOWN={};
 function healthCard(){
+  if(S.car&&S.car.temp)return rentalCard();
   const h=carHealth();if(!h)return '';
   const R=34,C=2*Math.PI*R;
   return `<button type="button" class="card health" data-act="healthOpen" data-s="${h.lvl.c}" aria-label="מצב הרכב ${h.score} מתוך 100, ${h.lvl.t}">
@@ -2557,7 +2572,7 @@ function celebrate(title,text){
 }
 const lsGet=k=>{try{return localStorage.getItem(k);}catch(e){return null;}},lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
 function checkMilestones(){
-  if(!S.car||S.car.example||S.ready.size<COLS.length)return;
+  if(!S.car||S.car.example||S.car.temp||S.ready.size<COLS.length)return;
   // kilometers
   const k='cj-ms-km-'+CAR,m=Math.floor(odo()/10000);const was=lsGet(k);
   if(was===null)lsSet(k,String(m));
@@ -2584,6 +2599,7 @@ function cdParts(d){const ms=new Date(d+'T00:00:00').getTime()-Date.now();const 
 const p2=x=>String(x).padStart(2,'0');
 function cdHTML(d){const p=cdParts(d);if(p.past)return `<b class="cd-days">עבר</b><span class="cd-clock">${fmtD(d)}</span>`;return `<b class="cd-days">${km(p.days)}<small> ימים</small></b><span class="cd-clock" dir="ltr">${p2(p.h)}:${p2(p.m)}:${p2(p.s)}</span>`;}
 function countdownCard(){
+  if(S.car&&S.car.temp)return '';
   const it=countdownItems();if(!it.length)return '';
   return `<section class="card cd-card"><div class="card-head"><h2>ספירה לאחור</h2>${helpBtn('points','הסבר על הנקודות')}</div>
     <div class="cd-grid">${it.map(x=>{const p=cdParts(x.d);const s=p.past?'over':x.k==='clean'||x.k==='pts'?'ok':p.days<=14?'over':p.days<=45?'soon':'ok';
@@ -2920,4 +2936,452 @@ async function calSheet(renew){
   });
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="share"],[data-act="calendar"]');if(!b)return;if(b.dataset.act==='share')shareSheet();else calSheet();});
+
+/* ===== 085-estimate.js ===== */
+/* ---------- cost estimate for the next services: by model and by your own history, with an optional AI check ---------- */
+// Typical Israeli prices (₪, incl. VAT, 2026) for a mainstream petrol car: [independent garage, authorised dealer].
+const EST_BASE={
+  periodic:{t:'טיפול תקופתי (שמן ומסנן)',r:[450,950]},
+  major:{t:'טיפול גדול (מסננים, מצתים, נוזלים)',r:[1300,2800]},
+  brakes:{t:'רפידות בלמים',r:[450,1100]},
+  discs:{t:'דיסקים ורפידות',r:[1100,2400]},
+  tires:{t:'4 צמיגים',r:[1600,3400]},
+  battery:{t:'מצבר',r:[450,950]},
+  alignment:{t:'איזון וכיוון פרונט',r:[150,320]},
+  belt:{t:'רצועת טיימינג',r:[1800,3900]},
+  ac:{t:'מילוי גז / טיפול מזגן',r:[250,550]},
+  airf:{t:'מסנן אוויר',r:[80,240]},
+  cabin:{t:'מסנן מזגן',r:[80,220]},
+  coolant:{t:'החלפת נוזל קירור',r:[220,480]},
+  brakefl:{t:'החלפת נוזל בלמים',r:[180,420]},
+  plugs:{t:'מצתים',r:[300,850]},
+  wipers:{t:'מגבים',r:[60,220]},
+  gearbox:{t:'שמן גיר',r:[450,1200]},
+  test:{t:'טסט שנתי (מכון רישוי)',r:[110,190]},
+  other:{t:'טיפול או תיקון',r:[300,1300]},
+};
+function estType(title){
+  const t=String(title||'');
+  if(/טסט|מבחן רישוי/.test(t))return 'test';
+  if(/טיימינג|רצוע/.test(t))return 'belt';
+  if(/דיסק/.test(t))return 'discs';
+  if(/רפיד|בלמ(?!ים\s*נוזל)/.test(t)&&!/נוזל/.test(t))return 'brakes';
+  if(/נוזל\s*בלמ/.test(t))return 'brakefl';
+  if(/צמיג/.test(t)&&!/לחץ|אוויר/.test(t))return 'tires';
+  if(/מצבר/.test(t))return 'battery';
+  if(/איזון|כיוון|פרונט/.test(t))return 'alignment';
+  if(/מזגן|גז/.test(t)&&!/מסנן/.test(t))return 'ac';
+  if(/מסנן\s*(מזגן|אבקה|קבינה)/.test(t))return 'cabin';
+  if(/מסנן\s*אוויר/.test(t))return 'airf';
+  if(/נוזל\s*קירור|רדיאטור/.test(t))return 'coolant';
+  if(/מצת/.test(t))return 'plugs';
+  if(/מגב/.test(t))return 'wipers';
+  if(/גיר/.test(t))return 'gearbox';
+  if(/גדול|60,?000|120,?000|90,?000/.test(t))return 'major';
+  if(/טיפול|שמן/.test(t))return 'periodic';
+  return 'other';
+}
+const PREMIUM=/bmw|ב\.?מ\.?וו|מרצדס|mercedes|אאודי|audi|לקסוס|lexus|וולוו|volvo|פורשה|porsche|לנד ?רובר|land ?rover|ריינג|range|יגואר|jaguar|ג'?נסיס|genesis|אינפיניטי|infiniti|אלפא|alfa|מזראטי|maserati/i;
+const UPPER=/מיני|mini|טסלה|tesla|פולקסווגן|volkswagen|vw|סובארו|subaru|ג'?יפ|jeep|פיג'?ו|peugeot|סיטרואן|citroen|רנו|renault|קופרה|cupra/i;
+const BUDGET=/סוזוקי|suzuki|דאצ'?יה|dacia|שרי|chery|גילי|geely|אם ?ג'?י|\bmg\b|ג'?ילי|bayd|byd|גרייט|great ?wall|האוואל|haval|סקיילוורת|skywell|ג'?ק|jac|לינק|lynk|אורה|ora|זיקר|zeekr|xpeng|ניאו|nio/i;
+function brandClass(c){const s=[c.make,c.model].join(' ');return PREMIUM.test(s)?'premium':UPPER.test(s)?'upper':BUDGET.test(s)?'budget':'main';}
+const BRAND_K={premium:1.6,upper:1.12,main:1,budget:0.92};
+function serviceHistoryCosts(type){
+  // what you paid for this kind of job before (newest first), with 3% a year added for prices going up
+  return [...S.service].filter(r=>n(r.cost)>0&&estType(r.title)===type).sort((a,b)=>(b.date||'').localeCompare(a.date||''))
+    .slice(0,3).map(r=>{const yrs=Math.max(0,daysBetween(r.date,today())/365);return {date:r.date,cost:n(r.cost),adj:n(r.cost)*Math.pow(1.03,yrs),garage:r.garage||''};});
+}
+function estimateFor(rem){
+  const c=S.car||{};let type=estType(rem.title);
+  // the periodic service that lands on a 60,000 km step is usually the big one
+  if(type==='periodic'&&n(rem.intervalKm)){const at=(n(rem.lastKm)||0)+n(rem.intervalKm);if(at>=55000&&Math.round(at/60000)*60000>=at-2500&&Math.round(at/60000)*60000<=at+2500)type='major';}
+  const base=EST_BASE[type]||EST_BASE.other,cls=brandClass(c);
+  let k=BRAND_K[cls];
+  const ev=/חשמל/.test(String(c.fuelType||''));
+  if(ev&&(type==='periodic'||type==='major'))k*=0.45;           // no oil, no plugs
+  if(ev&&(type==='plugs'||type==='belt'||type==='gearbox'))return null; // not on an electric car
+  if(/היבר/.test(String(c.fuelType||''))&&type==='brakes')k*=0.85;   // regen braking: pads last longer, same price
+  const yr=n(c.year),age=yr?new Date().getFullYear()-yr:5;
+  // newer cars usually go to the dealer (warranty), older ones to an independent garage
+  const w=age<=3?0.72:age<=6?0.5:0.3;
+  const lo=base.r[0]*k,hi=base.r[1]*k,mid=lo+(hi-lo)*w;
+  const hist=type==='test'?[]:serviceHistoryCosts(type);
+  let est,low,high,src;
+  if(hist.length){const h=hist.reduce((s,x)=>s+x.adj,0)/hist.length;est=hist.length>=2?h*0.75+mid*0.25:h*0.6+mid*0.4;low=est*0.85;high=est*1.15;src=hist.length>=2?'history':'mixed';}
+  else{est=mid;low=Math.max(lo,mid*0.8);high=Math.min(hi,mid*1.25);src='model';}
+  const r50=v=>Math.round(v/50)*50;
+  const ai=rem.estimate&&rem.estimate.src==='ai'&&daysBetween(rem.estimate.at,today())<=90?rem.estimate:null;
+  if(ai&&n(ai.low)&&n(ai.high)){low=(low+n(ai.low))/2;high=(high+n(ai.high))/2;est=(low+high)/2;}
+  return {type,label:base.t,cls,low:r50(low),high:r50(Math.max(high,low+50)),est:r50(est),src:ai?'ai':src,hist,ai,ageW:w};
+}
+const EST_SRC={history:'לפי מה ששילמת בעבר',mixed:'לפי מה ששילמת ולפי הדגם',model:'לפי הדגם וסוג הטיפול',ai:'כולל בדיקת הסוכן לדגם שלך'};
+const estRange=e=>e?`${ils(e.low)}–${ils(e.high)}`:'';
+function upcomingEstimates(days){
+  const lim=addDays(today(),days||120);
+  return sortedReminders(r=>r.kind==='service'||(r.kind==='doc'&&isTest(r))).filter(x=>!x.st.dueDate||x.st.dueDate<=lim||x.st.status!=='ok').slice(0,6)
+    .map(x=>({x,e:estimateFor(x.r)})).filter(o=>o.e);
+}
+// one line under the next service (home)
+function estLine(rem){const e=rem&&estimateFor(rem);if(!e)return '';return `<button type="button" class="est-line" data-act="estimate" data-id="${esc(rem.id)}">${I('receipt')}<span>הערכת עלות: <b class="num">${estRange(e)}</b></span></button>`;}
+function estimateCard(){
+  if(!S.car||S.car.temp)return '';
+  const list=upcomingEstimates(120);if(!list.length)return '';
+  const tot=list.reduce((s,o)=>s+o.e.est,0);
+  return `<section class="card est-card" style="margin-top:16px"><div class="card-head"><h2>צפי עלויות</h2><span class="small muted">4 החודשים הקרובים · כ־${ils(tot)}</span></div>
+    <div class="est-list">${list.map(({x,e})=>`<button type="button" class="est-row" data-act="estimate" data-id="${esc(x.r.id)}"><span class="ic">${I(iconFor(x.r.title,x.r.kind))}</span><span class="est-t"><b>${esc(x.r.title)}</b><span class="small muted">${esc(x.st.label)}${x.st.dueDate?` · ${fmtD(x.st.dueDate)}`:''}</span></span><span class="est-v num">${estRange(e)}</span></button>`).join('')}</div>
+    <p class="small muted" style="margin:10px 0 0">הערכה ${list.some(o=>o.e.hist.length)?'לפי מה ששילמת בעבר ולפי הדגם':'לפי הדגם וסוג הטיפול'}. לחיצה על שורה מראה פירוט, ואפשר לבקש מהסוכן לבדוק לפי הדגם המדויק.</p></section>`;
+}
+function estimateSheet(id){
+  const r=S.reminder.find(x=>x.id===id);if(!r)return;const e=estimateFor(r);if(!e){toast('אין הערכה לטיפול הזה');return;}
+  const c=S.car||{},st=remState(r);
+  const clsTxt={premium:'יוקרה (חלפים ועבודה יקרים יותר)',upper:'מעל הממוצע',main:'רגיל',budget:'חסכוני'}[e.cls];
+  const ai=e.ai;
+  openModal('הערכת עלות',`<div class="stack" style="gap:14px">
+    <div class="est-hero"><div class="eyebrow">${esc(r.title)}</div><div class="est-big num">${estRange(e)}</div><div class="small muted">${esc(EST_SRC[e.src])} · ${esc(st.label)}${st.dueDate?` · משוער ל־${fmtD(st.dueDate)}`:''}</div></div>
+    <table class="gov-t"><tbody>
+      <tr><th>סוג הטיפול</th><td>${esc(e.label)}</td></tr>
+      <tr><th>הרכב</th><td>${esc([c.make,c.model,c.year].filter(Boolean).join(' ')||'—')}${c.fuelType?` · ${esc(c.fuelType)}`:''}</td></tr>
+      <tr><th>רמת מחירים לדגם</th><td>${esc(clsTxt)}</td></tr>
+      <tr><th>איפה כנראה תעשה</th><td>${e.ageW>=0.7?'מוסך מורשה (הרכב חדש, בדרך כלל באחריות)':e.ageW>=0.5?'מוסך מורשה או מוסך פרטי':'מוסך פרטי (בדרך כלל זול יותר)'}</td></tr>
+      ${e.hist.length?`<tr><th>שילמת בעבר</th><td>${e.hist.map(h=>`${ils(h.cost)} ב־${fmtD(h.date)}${h.garage?` (${esc(h.garage)})`:''}`).join('<br>')}</td></tr>`:''}
+    </tbody></table>
+    ${ai?`<div class="est-ai"><div class="eyebrow">${I('spark')} בדיקת הסוכן · ${fmtD(ai.at)}</div>
+      ${Array.isArray(ai.items)&&ai.items.length?`<ul class="hlp">${ai.items.slice(0,8).map(it=>`<li>${esc(it.name)}${n(it.low)?` · ${ils(it.low)}${n(it.high)?'–'+ils(it.high):''}`:''}</li>`).join('')}</ul>`:''}
+      ${ai.note?`<p class="small" style="margin:6px 0 0">${esc(ai.note)}</p>`:''}
+      ${Array.isArray(ai.tips)&&ai.tips.length?`<p class="small muted" style="margin:6px 0 0">${ai.tips.slice(0,3).map(esc).join(' · ')}</p>`:''}</div>`:''}
+    <div class="formacts">${sample?`<button class="btn primary" id="estAi">${I('spark')}${ai?'בדיקה מחדש':'בדיקה לפי הדגם המדויק'}</button>`:''}<button class="btn ghost" data-act="close">סגירה</button></div>
+    <p class="small muted" style="margin:0">זו הערכה בלבד. המחיר בפועל תלוי במוסך, בחלפים ובמה שיתגלה בטיפול. כדאי לבקש הצעת מחיר לפני.</p></div>`,root=>{
+    const b=root.querySelector('#estAi');if(!b)return;
+    b.onclick=async()=>{busy(b,true,'בודק לפי הדגם…');
+      try{
+        const hist=S.service.filter(x=>x.date).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(x=>`${x.date}: ${x.title||''}${n(x.cost)?` ₪${Math.round(n(x.cost))}`:''}${n(x.odo)?` ב־${Math.round(n(x.odo))} ק״מ`:''}${x.garage?` (${x.garage})`:''}`).join('\n')||'אין';
+        const dueKm=n(r.intervalKm)?(n(r.lastKm)||0)+n(r.intervalKm):null;
+        const res=await sample.json(`אתה שמאי ומכונאי רכב בישראל. העריך כמה יעלה הטיפול הבא, במחירי ${new Date().getFullYear()} בשקלים כולל מע״מ.
+רכב: ${c.make||''} ${c.model||''} שנת ${c.year||'לא ידוע'}, דלק ${c.fuelType||'לא ידוע'}, קילומטראז׳ נוכחי ${Math.round(odo())}.
+הטיפול: "${r.title}"${dueKm?`, אמור להתבצע ב־${dueKm} ק״מ`:''}.
+טיפולים קודמים של הרכב:
+${hist}
+הערכה ראשונית לפי טבלה: ${e.low}–${e.high} ₪.
+ציין מה בדרך כלל כלול בטיפול הזה לדגם הזה לפי היצרן (למשל בטיפול של ${dueKm||'הק״מ הזה'}), והאם יש פריטים יקרים שכדאי לצפות להם. אם הרכב צעיר מ־3 שנים, הנח מוסך מורשה.
+החזר JSON בלבד: {"low":number,"high":number,"items":[{"name":string,"low":number,"high":number}],"note":string,"tips":[string]}. note עד 30 מילים. tips עד 3, קצרים, לחיסכון. אל תמציא מחירים לא סבירים.`,{modelTier:'default'});
+        const lo=n(res&&res.low),hi=n(res&&res.high);
+        if(!lo||!hi||hi<lo||hi>e.high*4)throw new Error('bad');
+        await updRec('reminder',r.id,{estimate:{src:'ai',at:today(),low:Math.round(lo),high:Math.round(hi),items:(Array.isArray(res.items)?res.items:[]).slice(0,8).map(it=>({name:String(it.name||'').slice(0,80),low:n(it.low),high:n(it.high)})),note:String(res.note||'').slice(0,240),tips:(Array.isArray(res.tips)?res.tips:[]).slice(0,3).map(t=>String(t).slice(0,120))}});
+        r.estimate={src:'ai',at:today(),low:lo,high:hi,items:res.items,note:res.note,tips:res.tips};
+        closeModal();estimateSheet(id);
+      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+  });
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act="estimate"]');if(b)estimateSheet(b.dataset.id);});
+
+/* ===== 086-rental.js ===== */
+/* ---------- temporary car: a replacement car after an accident, a rental here or abroad, a borrowed car ----------
+   It lives in its own collection ("rental"), so it never mixes with your car's history or counts toward the car limit.
+   While it is open, everything you log (fuel, expenses, mileage) goes to it; when you return it you get a summary. */
+const RENT_KIND={replacement:'רכב חלופי',rental:'השכרה בארץ',abroad:'השכרה בחו״ל',borrowed:'רכב שאול',company:'רכב חברה זמני'};
+const FUEL_LVL=[[8,'מלא'],[6,'¾'],[4,'½'],[2,'¼'],[0,'כמעט ריק']];
+const lvlName=v=>(FUEL_LVL.find(x=>x[0]===n(v))||[0,'—'])[1];
+const activeRentals=()=>RAW.rental.filter(r=>r.active);
+const rentName=r=>r.nickname||[r.make,r.model].filter(Boolean).join(' ')||RENT_KIND[r.kind]||'רכב זמני';
+function rentDaysLeft(r){return r.end?daysBetween(today(),r.end):null;}
+function mainCarId(){return (S.cars[0]&&S.cars[0].id)||'car';}
+function rentRecords(id){const cid='rent:'+id;return {fuel:RAW.fuel.filter(x=>x.carId===cid),expense:RAW.expense.filter(x=>x.carId===cid),reminder:RAW.reminder.filter(x=>x.carId===cid),service:RAW.service.filter(x=>x.carId===cid)};}
+function rentCost(r){
+  const rec=rentRecords(r.id),days=Math.max(1,daysBetween(r.start,r.returnedAt||r.end||today())+1);
+  const fuel=rec.fuel.reduce((s,x)=>s+(n(x.total)||0),0),exp=rec.expense.reduce((s,x)=>s+(n(x.amount)||0),0)+rec.service.reduce((s,x)=>s+(n(x.cost)||0),0);
+  const rent=(n(r.pricePerDay)||0)*days+(n(r.extraCost)||0);
+  return {days,fuel,exp,rent,total:fuel+exp+rent,fills:rec.fuel.length};
+}
+
+/* banner on every screen while a temporary car is open */
+function rentalBanner(){
+  const act=activeRentals();if(!act.length||!S.car)return '';
+  if(S.car.temp){const r=act.find(x=>'rent:'+x.id===S.car.id)||act[0];const dl=rentDaysLeft(r);
+    return `<div class="banner rent"><span><b>מצב ${esc(RENT_KIND[r.kind]||'רכב זמני')}:</b> ${esc(rentName(r))}. מה שתרשום עכשיו נשמר לרכב הזה ולא לרכב שלך.${dl!==null?` ${dl<0?`<b>ההחזרה הייתה לפני ${-dl} ימים.</b>`:dl===0?'<b>מחזירים היום.</b>':`להחזרה עוד ${dl} ימים.`}`:''}</span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary sm" data-act="rentReturn" data-id="${esc(r.id)}">${I('check')}החזרת הרכב</button><button class="btn sm" data-act="rentLeave">${I('car')}לרכב שלי</button></span></div>`;}
+  const r=act[0];
+  return `<div class="banner rent"><span><b>יש לך ${esc(RENT_KIND[r.kind]||'רכב זמני')} פתוח:</b> ${esc(rentName(r))}.</span><button class="btn primary sm" data-act="rentGo" data-id="${esc(r.id)}">${I('car')}מעבר לרכב הזמני</button></div>`;
+}
+/* the home card in place of the health score */
+function rentalCard(){
+  const r=RAW.rental.find(x=>'rent:'+x.id===S.car.id);if(!r)return '';
+  const c=rentCost(r),dl=rentDaysLeft(r),km0=n(r.startOdo),kmNow=odo(),drove=km0&&kmNow>km0?kmNow-km0:0;
+  return `<section class="card rent-card"><div class="card-head"><h2>${esc(RENT_KIND[r.kind]||'רכב זמני')}</h2>${r.company?`<span class="small muted">${esc(r.company)}</span>`:''}</div>
+    <div class="rent-kpis">
+      <div><span>מאז</span><b>${fmtD(r.start)}</b></div>
+      <div><span>החזרה</span><b class="${dl!==null&&dl<0?'crit':dl!==null&&dl<=1?'warn':''}">${r.end?fmtD(r.end):'—'}</b></div>
+      <div><span>נסעת</span><b class="num">${drove?km(drove)+' ק״מ':'—'}</b></div>
+      <div><span>עלות עד עכשיו</span><b class="num">${ils(c.total)}</b></div>
+    </div>
+    <div class="small muted" style="margin-top:8px">דלק בקבלה: ${esc(lvlName(r.fuelStart))}${n(r.deductible)?` · השתתפות עצמית ${ils(r.deductible)}`:''}${r.claimNo?` · תביעה ${esc(r.claimNo)}`:''}${r.phone?` · <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g,''))}">${esc(r.phone)}</a>`:''}</div>
+    <div class="formacts" style="margin-top:12px"><button class="btn primary sm" data-act="rentReturn" data-id="${esc(r.id)}">${I('check')}החזרת הרכב</button><button class="btn sm" data-act="rentEdit" data-id="${esc(r.id)}">${I('edit')}פרטים ותמונות</button></div></section>`;
+}
+
+function photoPicker(id,label){return `<div class="field full"><label for="${id}">${label}</label><input type="file" class="ph-in" id="${id}" accept="image/*" multiple capture="environment"><div class="small muted" id="${id}N"></div></div>`;}
+async function uploadMany(inp){const out=[];for(const f of [...(inp&&inp.files||[])].slice(0,8)){try{const u=await uploadReceipt(f);if(u)out.push(u);}catch(e){}}return out;}
+
+function rentalSheet(id){
+  const r=id?RAW.rental.find(x=>x.id===id):{kind:'replacement',start:today(),fuelStart:8};if(!r)return;
+  const opt=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${String(v)===String(k)?'selected':''}>${t}</option>`).join('');
+  openModal(id?'פרטי הרכב הזמני':'רכב חלופי או השכרה',`<form id="rf"><p class="small muted" style="margin-top:0">${id?'':'לתאונה, למוסך, לחופשה בחו״ל או לרכב שאול. כל מה שתרשום בזמן הזה (דלק, הוצאות, ק״מ) יישמר לרכב הזמני, וההיסטוריה של הרכב שלך תישאר נקייה. בהחזרה תקבל סיכום.'}</p>
+   <div class="fgrid">
+   <div class="field full"><label for="rK">סוג</label><select id="rK">${opt(RENT_KIND,r.kind)}</select></div>
+   <div class="field"><label for="rMk">יצרן</label><input type="text" id="rMk" value="${esc(r.make||'')}" placeholder="יונדאי"></div>
+   <div class="field"><label for="rMd">דגם</label><input type="text" id="rMd" value="${esc(r.model||'')}" placeholder="i20"></div>
+   <div class="field"><label for="rP">מספר רישוי</label><input type="text" id="rP" value="${esc(r.plate||'')}" inputmode="numeric"></div>
+   <div class="field"><label for="rCo">חברה / ממי</label><input type="text" id="rCo" value="${esc(r.company||'')}" placeholder="שלמה SIXT, הביטוח…"></div>
+   <div class="field"><label for="rS">מתאריך</label><input type="date" id="rS" value="${esc(r.start||today())}" required></div>
+   <div class="field"><label for="rE">החזרה עד</label><input type="date" id="rE" value="${esc(r.end||'')}"></div>
+   <div class="field"><label for="rO">ק״מ בקבלה</label><input type="number" id="rO" value="${esc(r.startOdo??'')}" inputmode="numeric"></div>
+   <div class="field"><label for="rFl">דלק בקבלה</label><select id="rFl">${FUEL_LVL.map(([v,t])=>`<option value="${v}" ${n(r.fuelStart)===v?'selected':''}>${t}</option>`).join('')}</select></div>
+   <div class="field"><label for="rPd">מחיר ליום (₪)</label><input type="number" id="rPd" value="${esc(r.pricePerDay??'')}" step="0.01" placeholder="0 אם על חשבון הביטוח"></div>
+   <div class="field"><label for="rDd">השתתפות עצמית (₪)</label><input type="number" id="rDd" value="${esc(r.deductible??'')}"></div>
+   <div class="field"><label for="rPh">טלפון לשירות</label><input type="tel" id="rPh" value="${esc(r.phone||'')}"></div>
+   <div class="field"><label for="rCl">מספר תביעה / הזמנה</label><input type="text" id="rCl" value="${esc(r.claimNo||'')}"></div>
+   ${id?'':photoPicker('rPh0','תמונות של הרכב בקבלה (שריטות ומכות קיימות)')}
+   ${!id&&S.car&&!S.car.temp&&!S.car.example?`<div class="field full" id="rAccBox"><label class="toggle"><input type="checkbox" id="rAcc"> לרשום תאונה ב${esc(carName(S.car))} (חשוב להערכת שווי בעתיד)</label></div>`:''}
+   <div class="field full"><label for="rN">הערות</label><textarea id="rN" placeholder="כיסוי ביטוחי, מה כלול, איפה מחזירים…">${esc(r.note||'')}</textarea></div>
+   </div>
+   ${id&&(r.photosOut||[]).length?`<div class="rent-ph">${r.photosOut.map(f=>`<button type="button" class="rcpt" data-act="rcpt" data-id="${esc(f.id)}" data-type="${esc(f.type||'')}"><div class="img" style="background-image:url('${rcptSrc(f.id)}')"></div></button>`).join('')}</div>`:''}
+   <div class="formacts"><button class="btn primary" type="submit">${I('check')}${id?'שמירה':'התחלת מצב רכב זמני'}</button><button class="btn ghost" type="button" data-act="close">ביטול</button></div></form>`,root=>{
+    const ph=root.querySelector('#rPh0');if(ph)ph.onchange=()=>{root.querySelector('#rPh0N').textContent=ph.files.length?`${ph.files.length} תמונות נבחרו`:'';};
+    const kSel=root.querySelector('#rK'),acc=root.querySelector('#rAcc');if(kSel&&acc){const sync=()=>{acc.checked=kSel.value==='replacement'&&!id;};kSel.onchange=sync;sync();}
+    root.querySelector('#rf').onsubmit=async e=>{e.preventDefault();const btn=e.submitter||root.querySelector('button[type=submit]');busy(btn,true);
+      try{const d={kind:fv(root,'rK'),make:fv(root,'rMk'),model:fv(root,'rMd'),plate:fv(root,'rP'),company:fv(root,'rCo'),start:fv(root,'rS')||today(),end:fv(root,'rE')||'',
+          startOdo:n(fv(root,'rO')),fuelStart:n(fv(root,'rFl')),pricePerDay:n(fv(root,'rPd')),deductible:n(fv(root,'rDd')),phone:fv(root,'rPh'),claimNo:fv(root,'rCl'),note:fv(root,'rN')};
+        if(d.end&&d.end<d.start){busy(btn,false);toast('תאריך ההחזרה לפני תאריך הקבלה');shake(root.querySelector('#rE').closest('.field'));return;}
+        if(id){await updRec('rental',id,d);closeModal();toast('נשמר');return;}
+        const photos=await uploadMany(ph);
+        const from=S.car&&!S.car.temp?S.car.id:mainCarId();
+        const ref=await addRec('rental',Object.assign(d,{active:true,photosOut:photos,fromCar:from,odometer:d.startOdo||0}));
+        const rid=ref&&ref.id;if(!rid)throw new Error('no id');
+        if(acc&&acc.checked){const c=S.cars.find(x=>x.id===from);if(c){const list=Array.isArray(c.accidents)?c.accidents:[];await updRec('garage',c.id,{accidents:[...list,{id:'a'+Date.now(),date:d.start,severity:'claim',desc:'תאונה, רכב חלופי'+(d.company?` מ${d.company}`:''),claimNo:d.claimNo||''}]});}}
+        // reminders for the temporary car: the return date, and filling up before it
+        if(d.end){const prevCar=CAR;CAR='rent:'+rid;
+          try{await addRec('reminder',{title:'החזרת '+(RENT_KIND[d.kind]||'הרכב'),kind:'doc',once:true,docKey:'rent:return',intervalKm:null,intervalDays:Math.max(1,daysBetween(d.start,d.end)),lastDate:d.start,lastKm:null,history:[],note:d.company||''});
+            if(n(d.fuelStart)>=6&&daysBetween(d.start,d.end)>=1)await addRec('reminder',{title:'לתדלק לפני ההחזרה ('+lvlName(d.fuelStart)+')',kind:'check',once:true,docKey:'rent:fuel',intervalKm:null,intervalDays:Math.max(1,daysBetween(d.start,d.end)-1),lastDate:d.start,lastKm:null,history:[],note:''});
+          }finally{CAR=prevCar;}}
+        closeModal();switchCar('rent:'+rid);toast('מצב רכב זמני הופעל');
+      }catch(err){console.error(err);busy(btn,false);toast('השמירה נכשלה');}};
+  });
+}
+
+function rentalReturnSheet(id){
+  const r=RAW.rental.find(x=>x.id===id);if(!r)return;
+  const kmNow=Math.max(odo()||0,n(r.odometer)||0,n(r.startOdo)||0);
+  openModal('החזרת הרכב',`<form id="rr"><p class="small muted" style="margin-top:0">כמה פרטים אחרונים, ונשמור סיכום. כדאי לצלם את הרכב בהחזרה, כדי שיהיה תיעוד אם יגיע חיוב על נזק או על דלק.</p>
+   <div class="fgrid">
+   <div class="field"><label for="rrD">תאריך החזרה</label><input type="date" id="rrD" value="${today()}" required></div>
+   <div class="field"><label for="rrO">ק״מ בהחזרה</label><input type="number" id="rrO" value="${kmNow||''}" inputmode="numeric"></div>
+   <div class="field"><label for="rrF">דלק בהחזרה</label><select id="rrF">${FUEL_LVL.map(([v,t])=>`<option value="${v}" ${n(r.fuelStart)===v?'selected':''}>${t}</option>`).join('')}</select></div>
+   <div class="field"><label for="rrX">חיובים נוספים (₪)</label><input type="number" id="rrX" step="0.01" placeholder="דלק, נזק, ביטוח"></div>
+   ${photoPicker('rrP','תמונות של הרכב בהחזרה')}
+   <div class="field full" id="rrW" role="status"></div>
+   </div>
+   <div class="formacts"><button class="btn primary" type="submit">${I('check')}סיום והחזרה</button><button class="btn ghost" type="button" data-act="close">ביטול</button></div></form>`,root=>{
+    const f=root.querySelector('#rrF'),w=root.querySelector('#rrW');const warn=()=>{w.innerHTML=n(f.value)<n(r.fuelStart)?`<div class="banner warn" style="margin:0"><span>קיבלת את הרכב עם ${esc(lvlName(r.fuelStart))} מכל ואתה מחזיר עם ${esc(lvlName(f.value))}. חברות השכרה גובות על דלק חסר מחיר גבוה בהרבה מהתחנה.</span></div>`:'';};f.onchange=warn;warn();
+    const ph=root.querySelector('#rrP');ph.onchange=()=>{root.querySelector('#rrPN').textContent=ph.files.length?`${ph.files.length} תמונות נבחרו`:'';};
+    root.querySelector('#rr').onsubmit=async e=>{e.preventDefault();const btn=root.querySelector('button[type=submit]');busy(btn,true,'מסיים…');
+      try{const photos=await uploadMany(ph);
+        const upd={active:false,returnedAt:fv(root,'rrD')||today(),endOdo:n(fv(root,'rrO')),fuelEnd:n(fv(root,'rrF')),extraCost:n(fv(root,'rrX'))||0,photosIn:photos};
+        await updRec('rental',id,upd);
+        for(const x of rentRecords(id).reminder)await delRec('reminder',x.id).catch(()=>{});
+        const done=Object.assign({},r,upd),c=rentCost(done);
+        CAR=r.fromCar&&S.cars.some(x=>x.id===r.fromCar)?r.fromCar:mainCarId();try{localStorage.setItem('cj-car',CAR);}catch(x){}applyCar();render();
+        rentalSummary(done,c);
+      }catch(err){console.error(err);busy(btn,false);toast('השמירה נכשלה');}};
+  });
+}
+function rentalSummary(r,c){
+  c=c||rentCost(r);const drove=n(r.endOdo)&&n(r.startOdo)?n(r.endOdo)-n(r.startOdo):0;
+  openModal('סיכום הרכב הזמני',`<div class="stack" style="gap:14px">
+    <div class="est-hero"><div class="eyebrow">${esc(RENT_KIND[r.kind]||'רכב זמני')} · ${esc(rentName(r))}</div><div class="est-big num">${ils(c.total)}</div><div class="small muted">${fmtD(r.start)} – ${fmtD(r.returnedAt||r.end||today())} · ${c.days} ימים</div></div>
+    <table class="gov-t"><tbody>
+      <tr><th>נסעת</th><td>${drove>0?km(drove)+' ק״מ':'—'}</td></tr>
+      <tr><th>השכרה</th><td>${ils(c.rent)}${n(r.pricePerDay)?` (${ils(r.pricePerDay)} ליום)`:''}</td></tr>
+      <tr><th>דלק</th><td>${ils(c.fuel)} · ${c.fills} תדלוקים</td></tr>
+      <tr><th>הוצאות אחרות</th><td>${ils(c.exp)}</td></tr>
+      <tr><th>דלק בקבלה / בהחזרה</th><td>${esc(lvlName(r.fuelStart))} / ${esc(lvlName(r.fuelEnd))}</td></tr>
+      ${drove>0&&c.total?`<tr><th>עלות לק״מ</th><td>${ils2(c.total/drove)}</td></tr>`:''}
+    </tbody></table>
+    <p class="small muted" style="margin:0">הסיכום והתמונות נשמרים. אפשר לראות אותם שוב בכפתור הרכב ← ״רכבים זמניים קודמים״.${r.kind==='replacement'?' אם הביטוח צריך לכסות את העלות, אפשר להעביר להם את הסיכום.':''}</p>
+    <div class="formacts"><button class="btn primary" data-act="close">סגירה</button></div></div>`);
+}
+function rentalHistorySheet(){
+  const past=RAW.rental.filter(r=>!r.active).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
+  openModal('רכבים זמניים קודמים',`<div class="stack" style="gap:10px">${past.map(r=>{const c=rentCost(r);return `<button type="button" class="caropt" data-rsum="${esc(r.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(rentName(r))}</b><span>${esc(RENT_KIND[r.kind]||'')} · ${fmtD(r.start)} · ${c.days} ימים · ${ils(c.total)}</span></div></button>`;}).join('')||'<div class="empty">אין עדיין</div>'}</div>`,root=>{
+    root.querySelectorAll('[data-rsum]').forEach(b=>b.onclick=()=>{const r=RAW.rental.find(x=>x.id===b.dataset.rsum);if(r)rentalSummary(r);});});
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act^="rent"]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+  if(a==='rentNew')rentalSheet();else if(a==='rentEdit')rentalSheet(id);else if(a==='rentReturn')rentalReturnSheet(id);else if(a==='rentHist')rentalHistorySheet();
+  else if(a==='rentGo'){if($('#ov').hidden===false)closeModal();switchCar('rent:'+id);}
+  else if(a==='rentLeave'){const r=RAW.rental.find(x=>'rent:'+x.id===CAR);switchCar(r&&r.fromCar&&S.cars.some(x=>x.id===r.fromCar)?r.fromCar:mainCarId());}});
+
+/* ===== 087-sell.js ===== */
+/* ---------- selling the car: what it is worth, accidents and damage, and handing the history to the buyer ---------- */
+const ACC_SEV={cosmetic:'נזק קל (שריטות, פח)',claim:'תאונה עם תביעת ביטוח',structural:'נזק לשלדה / מבני'};
+const OWN_TYPE=t=>{t=String(t||'');return /ליסינג|החכר/.test(t)?'leasing':/השכר/.test(t)?'rental':/חבר|מסחר/.test(t)?'company':/סוחר/.test(t)?'dealer':/פרטי/.test(t)?'private':'';};
+const OWN_NAME={leasing:'ליסינג',rental:'השכרה',company:'חברה',dealer:'סוחר',private:'פרטי'};
+async function govValue(c,force){
+  const g=c.valueGov;
+  if(!force&&g&&g.checkedAt&&daysBetween(g.checkedAt,today())<30)return g;
+  if(!window.cjSB||String(c.plate||'').replace(/\D/g,'').length<7)return g||null;
+  const r=await window.cjSB.functions.invoke('gov',{body:{action:'value',plate:c.plate}});
+  if(r.error||!r.data||r.data.error)return g||null;
+  const v=Object.assign({},r.data,{checkedAt:today()});await updRec('garage',c.id,{valueGov:v}).catch(()=>{});return v;
+}
+function serviceScore(){
+  // a documented service roughly every 15,000 km or every year counts as a full history
+  const svc=S.service.filter(r=>r.date&&!/איזון|צמיג|שטיפ/.test(r.title||''));
+  const c=S.car||{},yr=n(c.year),age=yr?Math.max(1,new Date().getFullYear()-yr):null;
+  if(!svc.length||!age)return {ok:false,count:svc.length,need:age?Math.max(1,Math.min(age,Math.ceil(odo()/15000))):null};
+  const need=Math.max(1,Math.min(age,Math.ceil(odo()/15000)));
+  return {ok:svc.length>=need*0.8,count:svc.length,need};
+}
+function valuate(c,g,o){
+  // o: {newPrice (₪, manual if no official price), hands, prevTypes[]}
+  const yr=n(c.year);const age=yr?Math.max(0,(Date.now()-new Date(yr,6,1))/(365.25*864e5)):null; // a model year counts from mid-year
+  const base=n(o.newPrice)||n(g&&g.newPrice);if(!base||age===null)return null;
+  // depreciation in Israel: about 15% in the first year, then about 9% a year, slowing to 7% after six years, never under 12%
+  let v=base*(age<=1?1-0.15*age:0.85*Math.pow(0.91,Math.min(age,6)-1)*Math.pow(0.93,Math.max(0,age-6)));
+  v=Math.max(v,base*0.12);
+  const f=[];const add=(label,pct)=>{if(Math.abs(pct)<0.001)return;f.push({label,pct});};
+  const kmNow=odo(),expKm=Math.max(1,age)*15000,diff=(kmNow-expKm)/10000;
+  if(kmNow&&age>=0.5)add(diff>0?`קילומטראז׳ גבוה מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`:`קילומטראז׳ נמוך מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`,diff>0?-Math.min(0.2,diff*0.02):Math.min(0.08,-diff*0.015));
+  const hands=n(o.hands)||1;if(hands>1)add(`${hands} ידיים`,-Math.min(0.12,(hands-1)*0.03));
+  const types=o.prevTypes||[];
+  if(types.includes('rental'))add('היה רכב השכרה',-0.1);else if(types.includes('leasing'))add('היה רכב ליסינג',-0.07);else if(types.includes('company'))add('היה רכב חברה',-0.04);
+  const acc=Array.isArray(c.accidents)?c.accidents:[];
+  const nc=acc.filter(a=>a.severity==='cosmetic').length,ncl=acc.filter(a=>a.severity==='claim').length,ns=acc.filter(a=>a.severity==='structural').length;
+  if(ns)add('נזק לשלדה',-0.18);
+  if(ncl)add(ncl===1?'תאונה עם תביעה':`${ncl} תאונות עם תביעה`,-Math.min(0.15,ncl*0.07));
+  if(nc)add(nc===1?'נזק קל':`${nc} נזקים קלים`,-Math.min(0.05,nc*0.02));
+  const sv=serviceScore();if(sv.ok)add(`היסטוריית טיפולים מלאה ומתועדת (${sv.count} טיפולים)`,0.03);
+  const rc=(Array.isArray(c.recalls)?c.recalls:[]).filter(r=>r.exact).length;if(rc)add('ריקול פתוח (מתקנים בחינם אצל היבואן לפני המכירה)',-0.01);
+  const mult=f.reduce((m,x)=>m*(1+x.pct),1);v*=mult;
+  const spread=n(o.newPrice)&&!(g&&g.newPrice)?0.09:0.06;
+  const r500=x=>Math.round(x/500)*500;
+  return {base,age,value:r500(v),low:r500(v*(1-spread)),high:r500(v*(1+spread)),ask:r500(v*(1+spread)*1.03),factors:f,manualBase:!(g&&g.newPrice)};
+}
+function valuationSheet(){
+  const c=S.car;if(!c||c.example||c.temp){toast('אין עדיין רכב להערכה');return;}
+  let g=c.valueGov||null,ai=c.valueAI&&daysBetween(c.valueAI.at,today())<=30?c.valueAI:null;
+  const owners=()=>(g&&Array.isArray(g.owners)?g.owners:[]).filter(o=>OWN_TYPE(o.type)!=='dealer');
+  const st={newPrice:n(c.newPrice)||'',hands:n(c.hands)||''};
+  const draw=root=>{
+    const own=owners(),types=[...new Set(own.slice(0,-1).map(o=>OWN_TYPE(o.type)).filter(Boolean))];
+    const hands=n(st.hands)||own.length||1;
+    const v=valuate(c,g,{newPrice:st.newPrice,hands,prevTypes:types});
+    const box=root.querySelector('#valOut');
+    if(!v){box.innerHTML=`<div class="banner" style="margin:0"><span>${n(c.year)?'לא מצאתי במאגר הממשלתי את מחיר הרכב כשהיה חדש. כתוב אותו למטה (מופיע בדרך כלל במחירון היבואן או בחוזה הקנייה), ואחשב.':'חסרה שנת הייצור של הרכב. אפשר להוסיף אותה בעריכת פרטי הרכב.'}</span></div>`;return;}
+    box.innerHTML=`<div class="val-prices"><div><span>מינימום</span><b>${ils(v.low)}</b></div><div class="main"><span>שווי משוער</span><b>${ils(v.value)}</b></div><div><span>מחיר לבקש</span><b>${ils(v.ask)}</b></div></div>
+      <p class="small muted" style="margin:8px 0 0">כדאי לפרסם ב<b>${ils(v.ask)}</b>, להשאיר מקום למשא ומתן, ולא לרדת מתחת ל־${ils(v.low)}.</p>
+      ${ai?`<div class="est-ai" style="margin-top:12px"><div class="eyebrow">${I('spark')} חוות דעת הסוכן · ${fmtD(ai.at)}</div><div class="num" style="font-size:18px;margin:4px 0">${ils(ai.low)}–${ils(ai.high)}</div>${ai.note?`<p class="small" style="margin:0">${esc(ai.note)}</p>`:''}</div>`:''}
+      <div class="eyebrow" style="margin:14px 0 4px">איך חישבתי</div>
+      <div class="val-f"><div class="row"><span>מחיר כשהיה חדש${v.manualBase?' (לפי מה שכתבת)':' (מחירון היבואן, משרד התחבורה)'}</span><span class="p">${ils(v.base)}</span></div>
+        <div class="row"><span>ירידת ערך לפי גיל (${nf1.format(v.age)} שנים)</span><span class="p down" dir="ltr">${Math.round((v.value/ (v.factors.reduce((m,x)=>m*(1+x.pct),1))/v.base-1)*100)}%</span></div>
+        ${v.factors.map(x=>`<div class="row"><span>${esc(x.label)}</span><span class="p ${x.pct>0?'up':'down'}" dir="ltr">${x.pct>0?'+':''}${Math.round(x.pct*100)}%</span></div>`).join('')}</div>`;
+  };
+  const acc=Array.isArray(c.accidents)?c.accidents:[];
+  openModal(`כמה שווה ה${carName(c)}?`,`<div class="stack" style="gap:14px">
+    <p class="small muted" style="margin:0">הערכה לפי מחיר הדגם כשהיה חדש, הגיל, הקילומטראז׳, מספר הידיים וסוג הבעלות, תאונות, והטיפולים שמתועדים ביומן.</p>
+    <div id="valOut" role="status"><div class="small muted">${PUMP}בודק במאגר משרד התחבורה…</div></div>
+    <details class="im-map"><summary>פרטים שמשפיעים על המחיר</summary><div class="fgrid" style="margin-top:10px">
+      <div class="field"><label for="vNP">מחיר כשהיה חדש (₪)</label><input type="number" id="vNP" inputmode="numeric" value="${esc(st.newPrice)}" placeholder="${g&&g.newPrice?esc(String(g.newPrice)):'לפי מחירון היבואן'}"></div>
+      <div class="field"><label for="vH">מספר ידיים</label><input type="number" id="vH" inputmode="numeric" min="1" max="12" value="${esc(st.hands)}" placeholder="לפי משרד התחבורה"></div>
+      <div class="field full"><div class="small muted" id="vOwn"></div></div>
+    </div></details>
+    <div><div class="card-head" style="margin:0"><h3 style="margin:0;font-size:15px">תאונות ונזקים</h3><button type="button" class="link" id="vAcc">${acc.length?'עריכה':'הוספה'}</button></div>
+      <div class="small muted">${acc.length?acc.map(a=>`${fmtD(a.date)}: ${esc(ACC_SEV[a.severity]||'')}`).join(' · '):'לא נרשמו תאונות.'}</div></div>
+    <div class="formacts">${sample?`<button class="btn" id="vAi">${I('spark')}חוות דעת מהסוכן</button>`:''}<button class="btn primary" data-act="transfer">${I('send')}מכרתי: העברת ההיסטוריה</button><button class="btn ghost" data-act="close">סגירה</button></div>
+    <p class="small muted" style="margin:0">הערכה בלבד, לא שומה ולא מחירון רשמי. כדאי להשוות ל<a href="https://carlistprice.mot.gov.il/" target="_blank" rel="noopener">מחירון של משרד התחבורה</a> (לפי עסקאות אמיתיות) ולמודעות של רכבים דומים. לפני קנייה, הקונה צריך לבדוק את הרכב במכון בדיקה.</p></div>`,root=>{
+    const showOwn=()=>{const own=owners();root.querySelector('#vOwn').innerHTML=own.length?`לפי משרד התחבורה: ${own.length} ידיים (${own.map(o=>esc(OWN_NAME[OWN_TYPE(o.type)]||o.type||'')).filter(Boolean).join(', ')}).`:'משרד התחבורה לא החזיר היסטוריית בעלויות. אפשר לכתוב את מספר הידיים.';};
+    const np=root.querySelector('#vNP'),vh=root.querySelector('#vH');
+    np.oninput=()=>{st.newPrice=n(np.value)||'';draw(root);};vh.oninput=()=>{st.hands=n(vh.value)||'';draw(root);};
+    np.onchange=()=>updRec('garage',c.id,{newPrice:n(np.value)||null}).catch(()=>{});vh.onchange=()=>updRec('garage',c.id,{hands:n(vh.value)||null}).catch(()=>{});
+    root.querySelector('#vAcc').onclick=()=>accidentsSheet();
+    govValue(c).then(x=>{if(!root.isConnected)return;g=x||g;draw(root);showOwn();}).catch(()=>{if(root.isConnected){draw(root);showOwn();}});
+    const b=root.querySelector('#vAi');if(b)b.onclick=async()=>{busy(b,true,'בודק את השוק…');
+      try{const own=owners();const res=await sample.json(`אתה שמאי רכב מנוסה בשוק הרכב המשומש בישראל. העריך בכמה אפשר למכור היום את הרכב, במחירי ${new Date().getFullYear()}.
+רכב: ${c.make||''} ${c.model||''} ${(c.gov&&c.gov.trim)||''} שנת ${c.year||'לא ידוע'}, דלק ${c.fuelType||''}, קילומטראז׳ ${Math.round(odo())}.
+ידיים: ${n(st.hands)||own.length||'לא ידוע'}. בעלויות קודמות: ${own.map(o=>o.type).join(', ')||'לא ידוע'}.
+תאונות: ${(Array.isArray(c.accidents)?c.accidents:[]).map(a=>ACC_SEV[a.severity]).join(', ')||'לא נרשמו'}.
+טיפולים מתועדים: ${serviceScore().count}. ${g&&g.newPrice?`מחיר מחירון כשהיה חדש: ${g.newPrice} ₪.`:n(st.newPrice)?`מחיר כשהיה חדש לפי המשתמש: ${st.newPrice} ₪.`:''}
+קח בחשבון את שמירת הערך של הדגם הזה בישראל, הביקוש לו ובעיות ידועות שלו.
+החזר JSON בלבד: {"low":number,"high":number,"note":string}. note עד 35 מילים: מה משפיע על המחיר של הדגם הזה ומה כדאי להכין לפני המכירה.`,{modelTier:'default'});
+        const lo=n(res&&res.low),hi=n(res&&res.high);if(!lo||!hi||hi<lo)throw new Error('bad');
+        ai={at:today(),low:Math.round(lo/500)*500,high:Math.round(hi/500)*500,note:String(res.note||'').slice(0,260)};await updRec('garage',c.id,{valueAI:ai}).catch(()=>{});
+        busy(b,false);draw(root);
+      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+  });
+}
+function accidentsSheet(){
+  const c=S.car;if(!c||c.temp)return;const list=Array.isArray(c.accidents)?[...c.accidents]:[];
+  const rows=()=>list.map((a,i)=>`<div class="acc-row"><span>${fmtD(a.date)} · ${esc(ACC_SEV[a.severity]||'')}${a.desc?` · ${esc(a.desc)}`:''}</span><button type="button" class="btn sm ghost" data-accdel="${i}" aria-label="מחיקה">${I('trash')}</button></div>`).join('')||'<div class="small muted">לא נרשמו תאונות.</div>';
+  openModal('תאונות ונזקים',`<div class="stack" style="gap:14px"><p class="small muted" style="margin:0">רישום כנה של תאונות עוזר להעריך את השווי, ונשמר רק אצלך. בהעברת הרכב לקונה הרישום עובר איתו, כמו שמופיע גם בבדיקה במכון.</p>
+    <div id="accL">${rows()}</div>
+    <form id="accF" class="fgrid"><div class="field"><label for="aD">תאריך</label><input type="date" id="aD" value="${today()}" required></div>
+      <div class="field"><label for="aS">חומרה</label><select id="aS">${Object.entries(ACC_SEV).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select></div>
+      <div class="field full"><label for="aT">מה קרה (לא חובה)</label><input type="text" id="aT" placeholder="פגוש אחורי, דלת ימין…"></div>
+      <div class="formacts" style="grid-column:1/-1"><button class="btn primary" type="submit">${I('plus')}הוספה</button><button class="btn ghost" type="button" data-act="close">סיום</button></div></form></div>`,root=>{
+    const save=async()=>{await updRec('garage',c.id,{accidents:list});root.querySelector('#accL').innerHTML=rows();bind();};
+    const bind=()=>root.querySelectorAll('[data-accdel]').forEach(b=>b.onclick=async()=>{list.splice(+b.dataset.accdel,1);await save();});bind();
+    root.querySelector('#accF').onsubmit=async e=>{e.preventDefault();list.push({id:'a'+Date.now(),date:fv(root,'aD'),severity:fv(root,'aS'),desc:fv(root,'aT')});await save();root.querySelector('#aT').value='';toast('נרשם');};
+  });
+}
+
+/* handing the history to the buyer: a one-time code the buyer types (or opens as a link) in their own account */
+const fmtCode=c=>String(c||'').replace(/(.{4})(?=.)/g,'$1-');
+async function transferSheet(){
+  const c=S.car;if(!c||c.example||c.temp){toast('אין רכב להעברה');return;}
+  if(!window.cjSB){toast('צריך חיבור לאינטרנט');return;}
+  let list=[];try{const r=await window.cjSB.from('car_transfers').select('code,created_at,expires_at,claimed_at,revoked').eq('car_id',c.id).order('created_at',{ascending:false});list=(r.data||[]).filter(x=>!x.revoked);}catch(e){}
+  const claimed=list.find(x=>x.claimed_at),open=list.filter(x=>!x.claimed_at&&new Date(x.expires_at)>new Date());
+  openModal('מכרתי את הרכב',`<div class="stack" style="gap:14px">
+    ${claimed?`<div class="banner" style="margin:0"><span><b>הקונה קיבל את ההיסטוריה</b> ב־${fmtD(claimed.claimed_at.slice(0,10))}. אם כבר אין לך את הרכב, אפשר להסיר אותו מהחשבון שלך.</span>${S.cars.length>1?`<button class="btn sm" id="trDel">${I('trash')}הסרה</button>`:''}</div>`:''}
+    <p style="margin:0">אם הקונה משתמש ביומן הרכב, הוא יכול לקבל את <b>כל ההיסטוריה של הרכב בלחיצה</b>: טיפולים, בדיקות שוטפות, תדלוקים, קילומטראז׳, תאונות ולוח הטיפולים. זה שווה לו, וזה עוזר לך למכור.</p>
+    <ul class="hlp small" style="margin:0"><li><b>לא עובר:</b> הביטוח, המסמכים, הקבלות והתמונות, הדוחות והנקודות, ופרטי הנהג שלך.</li><li>ההיסטוריה נשארת גם אצלך עד שתמחק את הרכב.</li><li>הקוד חד פעמי ותקף 14 ימים.</li></ul>
+    <label class="toggle"><input type="checkbox" id="trCost"> להעביר גם עלויות (כמה שילמת על טיפולים ותדלוקים)</label>
+    <div class="formacts"><button class="btn primary" id="trGo">${I('send')}יצירת קוד העברה</button><button class="btn" data-act="valuation">${I('chart')}כמה הרכב שווה?</button><button class="btn ghost" data-act="close">סגירה</button></div>
+    <div id="trOut"></div>
+    ${open.length?`<div><div class="eyebrow" style="margin-bottom:6px">קודים פעילים</div>${open.map(x=>`<div class="sh-row"><span dir="ltr">${esc(fmtCode(x.code))}</span><span>עד ${fmtD(x.expires_at.slice(0,10))}</span><button class="btn sm ghost" data-trrev="${esc(x.code)}">ביטול</button></div>`).join('')}</div>`:''}</div>`,root=>{
+    root.querySelectorAll('[data-trrev]').forEach(b=>b.onclick=async()=>{b.disabled=true;const r=await window.cjSB.rpc('revoke_car_transfer',{p_code:b.dataset.trrev});if(r.error){b.disabled=false;toast('הביטול נכשל');return;}b.closest('.sh-row').remove();toast('הקוד בוטל');});
+    const del=root.querySelector('#trDel');if(del)del.onclick=()=>deleteCarSheet();
+    const go=root.querySelector('#trGo');
+    go.onclick=async()=>{busy(go,true,'מכין…');
+      try{const r=await window.cjSB.rpc('create_car_transfer',{p_car:c.id,p_costs:root.querySelector('#trCost').checked});
+        if(r.error||!r.data||r.data.error)throw new Error((r.data&&r.data.error)||'x');
+        busy(go,false);go.hidden=true;const code=r.data.code,url=APP_URL+'#claim='+code;
+        root.querySelector('#trOut').innerHTML=`<div class="stack" style="gap:10px"><div class="small muted">תן לקונה את הקוד, או שלח לו את הקישור. הוא נכנס עם החשבון שלו ביומן ומאשר.</div><div class="tr-code">${esc(fmtCode(code))}</div>
+          <div class="formacts" style="margin:0">${navigator.share?`<button class="btn primary" id="trSend">${I('send')}שליחה לקונה</button>`:''}<button class="btn" id="trCopy">העתקת הקישור</button></div><div class="small muted">${r.data.count} רישומים יועברו.</div></div>`;
+        root.querySelector('#trCopy').onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('הקישור הועתק');}catch(e){toast(url);}};
+        const sd=root.querySelector('#trSend');if(sd)sd.onclick=()=>navigator.share({title:'היסטוריית הרכב',text:`קוד להעברת ההיסטוריה של ה${carName(c)} ביומן הרכב: ${fmtCode(code)}`,url}).catch(()=>{});
+      }catch(e){busy(go,false);toast(String(e.message)==='too_many'?'יצרת יותר מדי קודים היום':'לא הצלחתי ליצור קוד. ייתכן שהתכונה עוד לא הופעלה בשרת.');}};
+  });
+}
+const CLAIM_ERR={not_found:'הקוד לא נמצא. כדאי לבדוק שהוקלד נכון.',claimed:'הקוד כבר נוצל.',expired:'פג תוקף הקוד. בקש מהמוכר קוד חדש.',own:'זה קוד שיצרת בעצמך. את הקוד צריך להזין הקונה בחשבון שלו.',car_limit:'הגעת למספר הרכבים המרבי בחשבון. אפשר למחוק רכב ישן ולנסות שוב.'};
+function claimSheet(pre){
+  if(!window.cjSB){toast('צריך חיבור לאינטרנט');return;}
+  openModal('קבלת רכב עם היסטוריה',`<div class="stack" style="gap:14px"><p class="small muted" style="margin:0">קנית רכב ממי שמשתמש ביומן? הזן את הקוד שקיבלת ממנו, וכל ההיסטוריה של הרכב תיכנס לחשבון שלך כרכב חדש.</p>
+    <div class="field"><label for="clC">קוד העברה</label><input type="text" id="clC" dir="ltr" autocomplete="off" autocapitalize="characters" value="${esc(fmtCode(pre||''))}" placeholder="XXXX-XXXX-XXXX"></div>
+    <div id="clOut" role="status"></div>
+    <div class="formacts"><button class="btn primary" id="clGo">${I('search')}בדיקת הקוד</button><button class="btn ghost" data-act="close">ביטול</button></div></div>`,root=>{
+    const out=root.querySelector('#clOut'),go=root.querySelector('#clGo');let ok=null;
+    go.onclick=async()=>{const code=root.querySelector('#clC').value;
+      if(!ok){busy(go,true,'בודק…');const r=await window.cjSB.rpc('transfer_preview',{p_code:code}).catch(e=>({error:e}));busy(go,false);
+        if(r.error||!r.data){out.innerHTML='<span class="small" style="color:var(--crit)">הבדיקה נכשלה. נסה שוב.</span>';return;}
+        if(r.data.error){out.innerHTML=`<span class="small" style="color:var(--crit)">${esc(CLAIM_ERR[r.data.error]||'הקוד לא תקין')}</span>`;shake(root.querySelector('#clC').closest('.field'));return;}
+        const d=r.data;ok=code;
+        out.innerHTML=`<div class="est-hero"><div class="eyebrow">נמצא</div><div style="font-size:20px">${esc(d.name||'רכב')} ${esc(String(d.year||''))}</div><div class="small muted">${n(d.odometer)?km(d.odometer)+' ק״מ · ':''}${d.services} טיפולים · ${d.fuel} תדלוקים · ${d.reminders} תזכורות${d.since?` · מתועד מאז ${fmtD(d.since)}`:''}</div></div>`;
+        go.innerHTML=`${I('check')}קבלת הרכב והיסטוריה`;return;}
+      busy(go,true,'מעביר…');const r=await window.cjSB.rpc('claim_car_transfer',{p_code:ok}).catch(e=>({error:e}));
+      if(r.error||!r.data||r.data.error){busy(go,false);out.innerHTML=`<span class="small" style="color:var(--crit)">${esc((r.data&&CLAIM_ERR[r.data.error])||'ההעברה נכשלה. נסה שוב.')}</span>`;return;}
+      closeModal();try{if(window.cjRefresh)await window.cjRefresh();}catch(e){}
+      if(S.cars.some(c=>c.id===r.data.car_id))switchCar(r.data.car_id);else{try{localStorage.setItem('cj-car',r.data.car_id);}catch(e){}}toast(`הרכב עבר אליך עם ${r.data.count} רישומים`);celebrate&&celebrate('הרכב החדש שלך ביומן 🎉');};
+  });
+}
+// a link like …/#claim=CODE opens the claim window after sign-in
+try{const m=location.hash.match(/^#claim=([A-Za-z0-9-]+)/);if(m){const code=m[1];history.replaceState(null,'',location.pathname);const t=setInterval(()=>{if(window.cjSB&&S.ready.size>=COLS.length){clearInterval(t);claimSheet(code);}},700);setTimeout(()=>clearInterval(t),60000);}}catch(e){}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act="valuation"],[data-act="transfer"],[data-act="claim"],[data-act="accidents"]');if(!b)return;
+  const a=b.dataset.act;if(a==='valuation')valuationSheet();else if(a==='transfer')transferSheet();else if(a==='claim')claimSheet();else accidentsSheet();});
 })();

@@ -73,7 +73,7 @@
       '<button class="btn primary block" type="submit" id="cjGo">כניסה</button>' +
       '<button class="switch" type="button" id="cjForgot">שכחתי סיסמה</button>' +
       '<button class="switch" type="button" id="cjSwitch">פעם ראשונה? יצירת חשבון</button>' +
-      '<div class="legal"><a href="privacy.html" target="_blank" rel="noopener">מדיניות פרטיות</a> · <a href="terms.html" target="_blank" rel="noopener">תנאי שימוש</a></div></form>';
+      '<div class="legal"><a href="privacy.html" target="_blank" rel="noopener">מדיניות פרטיות</a> · <a href="terms.html" target="_blank" rel="noopener">תנאי שימוש</a> · <a href="accessibility.html" target="_blank" rel="noopener">נגישות</a></div></form>';
     document.body.appendChild(el);
     var f = el.querySelector("form"), err = el.querySelector("#cjErr"), go = el.querySelector("#cjGo");
     var passRow = el.querySelector("#cjPass").closest(".field"), consentRow = el.querySelector("#cjConsentRow");

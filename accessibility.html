@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>הצהרת נגישות · יומן הרכב</title>
+<meta name="description" content="הצהרת הנגישות של יומן הרכב: מה הונגש, איך משתמשים ואיך פונים אלינו">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{--bg:#eef0f2;--surface:#fff;--fg:#16191e;--muted:#5d6570;--line:#d9dce1;--accent:#7d5f28;--todo:#fff4d6;--todo-ink:#6b4a00;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0f13;--surface:#141920;--fg:#ebe7df;--muted:#8d96a2;--line:#29313b;--accent:#cfb284;--todo:#3a2f12;--todo-ink:#f3d58c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "IBM Plex Sans Hebrew","Heebo",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+  padding:calc(env(safe-area-inset-top,0px) + 24px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 48px) max(16px,env(safe-area-inset-left,0px))}
+main{max-width:720px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,5vw,44px)}
+header{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+header img{width:48px;height:48px;border-radius:14px}
+h1{font-family:"Bellefair",Georgia,serif;font-weight:400;font-size:clamp(30px,6vw,40px);margin:0;line-height:1.15;text-wrap:balance}
+h2{font-size:19px;font-weight:600;margin:32px 0 6px}
+p,li{max-width:65ch}
+ul{padding-inline-start:20px;margin:6px 0}
+.meta{color:var(--muted);font-size:14px;margin:4px 0 22px}
+a{color:var(--accent)}
+.back{display:inline-block;max-width:720px;margin:0 auto 16px;color:var(--accent);text-decoration:none;font-size:15px}
+.wrap{max-width:720px;margin:0 auto}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap"><a class="back" href="./">→ חזרה ליומן הרכב</a></div>
+<main>
+<header><img src="icons/emblem.png" alt=""><h1>הצהרת נגישות</h1></header>
+<p class="meta">עדכון אחרון: 21 בדצמבר 2026</p>
+<p>חשוב לנו שכל אחד יוכל להשתמש ביומן הרכב, כולל אנשים עם מוגבלות. השקענו בהנגשת האפליקציה לפי התקן הישראלי ת״י 5568, שמבוסס על הנחיות WCAG 2.0 ברמה AA, וממשיכים לשפר.</p>
+
+<h2>מה הונגש</h2>
+<ul>
+<li>האפליקציה עובדת עם קוראי מסך (VoiceOver באייפון, TalkBack באנדרואיד, NVDA במחשב). לכפתורים שיש בהם רק סמל יש תיאור טקסט.</li>
+<li>ניווט מלא במקלדת: Tab ו־Shift+Tab בין רכיבים, Enter להפעלה, Esc לסגירת חלון.</li>
+<li>ניגודיות צבעים לפי התקן, במצב כהה ובמצב בהיר. האפליקציה עוברת לבד למצב שהגדרת בטלפון.</li>
+<li>הגדלת טקסט: אפשר להגדיל עד 200% (בהגדרות הטלפון או ב־Ctrl ו־+ במחשב) בלי שתוכן ייחתך.</li>
+<li>מי שהגדיר בטלפון ״הפחתת תנועה״ מקבל את האפליקציה בלי אנימציות.</li>
+<li>אזורי לחיצה גדולים מספיק, והודעות סטטוס מוקראות לקוראי מסך.</li>
+<li>הזנה בקול: אפשר לרשום תדלוק, טיפול או הוצאה במשפט אחד, בלי להקליד.</li>
+<li>שפת האתר מוגדרת עברית מימין לשמאל, והכותרות בנויות במבנה היררכי.</li>
+</ul>
+<p>בכל עדכון רצה בדיקה אוטומטית של כל המסכים, בארבעה גדלי מסך, במצב כהה ובהיר: ניגודיות, גודל כפתורים, טקסט חתוך או חופף, ובדיקת נגישות לפי כללי WCAG (axe).</p>
+
+<h2>מה עוד לא נגיש במלואו</h2>
+<ul>
+<li>קבלות, פוליסות ודוחות שמצלמים הם תמונות. התוכן שלהם מוקרא אחרי שהסוכן קורא אותם וממלא את השדות.</li>
+<li>הגרפים במסכי הדלק וההוצאות מוצגים כתמונה. אותם נתונים מופיעים גם כמספרים ורשימות לידם.</li>
+<li>קובץ ה־PDF של דוח ההיסטוריה הוא תמונה של העמודים. אותו מידע זמין כטקסט בקישור לקונה ובייצוא הנתונים.</li>
+</ul>
+<p>אם נתקלת בבעיה שלא מופיעה כאן, נשמח לדעת.</p>
+
+<h2>פנייה בנושא נגישות</h2>
+<p>אם משהו לא נגיש לך, או שאתה צריך את המידע בדרך אחרת, פנה אלינו:</p>
+<ul>
+<li><b>רכז הנגישות:</b> מפעיל השירות.</li>
+<li><b>בתוך האפליקציה:</b> ״החשבון שלי״ ← ״משוב ודיווח על תקלה״, וכתוב שזו פנייה בנושא נגישות.</li>
+</ul>
+<p>כדאי לציין באיזה מסך הייתה הבעיה, באיזה טלפון או דפדפן, ובאיזו טכנולוגיה מסייעת אתה משתמש. נחזור אליך תוך 7 ימי עבודה.</p>
+<p class="meta">ראו גם: <a href="privacy.html">מדיניות פרטיות</a> · <a href="terms.html">תנאי שימוש</a></p>
+</main>
+</body>
+</html>

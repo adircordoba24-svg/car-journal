@@ -1,4 +1,5 @@
 // Car Journal: official Ministry of Transport open data (data.gov.il), for signed-in users.
+//   {action:"value", plate} -> price when new (importer list) and the ownership history, for the valuation
 //   {action:"car", plate}  -> the registry record (make, model, year, fuel, color, test valid until…) and recalls:
 //                              open recalls for this exact vehicle, and recalls published for the model and build years.
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -7,6 +8,8 @@ const API = "https://data.gov.il/api/3/action/datastore_search";
 const REGISTRY = "053cea08-09bc-40ec-8f7a-156f0677aff3";      // private and commercial vehicles
 const OPEN_RECALLS = "36bf1404-0be4-49d2-82dc-2f1ead4a8b93";  // vehicles with a recall not done (6+ months after the letter)
 const MODEL_RECALLS = "2c33523f-87aa-44ec-a736-edbb0a82975e"; // every recall by make, model and build dates
+const NEW_PRICES = "39f455bf-6db0-4926-859d-017f34eacbcb";    // importer list price of each model when new
+const OWNERS = "bb2355dc-9ec7-4f06-9c3f-3344672171da";        // ownership history (private vehicles, from 2017)
 
 async function ds(resource: string, params: Record<string, string>) {
   const u = new URL(API); u.searchParams.set("resource_id", resource);
@@ -58,6 +61,33 @@ async function lookup(plate: string) {
   return out;
 }
 
+// for the valuation: the price when new (importer list) and how many owners the car had, and of what kind.
+// The column names of these two tables are read defensively (they are not documented), so a renamed column
+// gives "no data" instead of a wrong number.
+const pick = (rec: any, re: RegExp) => { for (const k of Object.keys(rec || {})) if (re.test(k) && rec[k] !== null && rec[k] !== "") return rec[k]; return null; };
+async function value(plate: string) {
+  const d = String(plate || "").replace(/\D/g, "");
+  if (d.length < 5 || d.length > 8) return { error: "bad_plate" };
+  const [rec] = await ds(REGISTRY, { filters: JSON.stringify({ mispar_rechev: Number(d) }), limit: "1" });
+  const out: any = { found: !!rec, newPrice: null, owners: [] };
+  if (!rec) return out;
+  out.year = rec.shnat_yitzur || null; out.ownership = rec.baalut || ""; out.onRoad = rec.moed_aliya_lakvish || "";
+  try {
+    const f: any = { tozeret_cd: rec.tozeret_cd, degem_cd: rec.degem_cd };
+    if (rec.shnat_yitzur) f.shnat_yitzur = rec.shnat_yitzur;
+    let rows = await ds(NEW_PRICES, { filters: JSON.stringify(f), limit: "10" });
+    if (!rows.length && f.shnat_yitzur) { delete f.shnat_yitzur; rows = await ds(NEW_PRICES, { filters: JSON.stringify(f), limit: "20" }); }
+    const prices = rows.map((r) => Number(String(pick(r, /mehir|price|מחיר/i) ?? "").replace(/[^\d.]/g, ""))).filter((x) => x > 20000 && x < 5000000);
+    if (prices.length) { prices.sort((a, b) => a - b); out.newPrice = prices[Math.floor(prices.length / 2)]; out.priceRows = prices.length; }
+  } catch (_) { /* best effort */ }
+  try {
+    const rows = await ds(OWNERS, { filters: JSON.stringify({ mispar_rechev: Number(d) }), limit: "30" });
+    out.owners = rows.map((r) => ({ date: String(pick(r, /dt|date|taarich/i) ?? ""), type: String(pick(r, /^baalut$|baalut_nm|sug_baalut|baalut(?!_dt)/i) ?? "").trim() }))
+      .filter((o) => o.date || o.type).sort((a, b) => a.date.localeCompare(b.date));
+  } catch (_) { /* best effort */ }
+  return out;
+}
+
 // signed-in users, or the server's own scheduled jobs (x-cron-token)
 async function allowed(req: Request) {
   const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -78,6 +108,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!(await allowed(req))) return json({ error: "unauthorized" }, 401);
   const body = await req.json().catch(() => ({}));
+  if (body.action === "value") { try { return json(await value(body.plate)); } catch (e) { return json({ error: "gov_unavailable", detail: String(e) }, 502); } }
   if (body.action === "car") { try { return json(await lookup(body.plate)); } catch (e) { return json({ error: "gov_unavailable", detail: String(e) }, 502); } }
   return json({ error: "bad_action" }, 400);
 });

@@ -26,13 +26,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Install the test browser
-        run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+        run: npm install --no-save playwright@1.63.0 axe-core@4 && npx playwright install --with-deps chromium
       - name: Build, and check the built files were committed
         run: python3 build.py && git diff --exit-code -- index.html app.js app.css
       - name: Run the phone tests
         run: python3 tests/build-test-page.py && node tests/smoke.test.js
       - name: Visual checks (every screen, 4 sizes, dark and light)
         run: node tests/visual.test.js
+      - name: Accessibility check (WCAG 2 AA, as Israeli standard 5568 requires)
+        run: node tests/a11y.test.js
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -100,10 +100,12 @@ async function runDaily() {
   const t = todayIL();
   let notified = 0;
   for (const uid of users) {
-    const docs = await (await rest(`docs?user_id=eq.${uid}&collection=in.(garage,fuel,service,reminder)&select=collection,id,data`)).json();
+    const docs = await (await rest(`docs?user_id=eq.${uid}&collection=in.(garage,fuel,service,reminder,rental)&select=collection,id,data`)).json();
     const sentRows = await (await rest(`push_sent?user_id=eq.${uid}&select=rem_key,sent_on`)).json();
     const sent = new Map(sentRows.map((r: any) => [r.rem_key, r.sent_on]));
     const cars = docs.filter((d: any) => d.collection === "garage" && !d.data.example);
+    // an open temporary car (replacement / rental): its return date and fill-up reminders
+    for (const r of docs.filter((d: any) => d.collection === "rental" && d.data.active)) cars.push({ collection: "garage", id: "rent:" + r.id, data: { ...r.data, odometer: r.data.odometer || r.data.startOdo || 0 } });
     // reminders shared by all cars: driver license, refresher course, ticket payments
     const global = docs.filter((d: any) => d.collection === "reminder" && d.data.carId === "*").map((d: any) => ({ id: d.id, ...d.data }));
     if (global.length && cars.length) {

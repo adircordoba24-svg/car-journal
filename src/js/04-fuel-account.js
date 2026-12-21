@@ -99,6 +99,7 @@ async function accountSheet(){
       <button type="button" data-act="restore">${I('undo')}שחזור מגיבוי</button>
       <a href="privacy.html" target="_blank" rel="noopener">${I('shield')}מדיניות פרטיות</a>
       <a href="terms.html" target="_blank" rel="noopener">${I('list')}תנאי שימוש</a>
+      <a href="accessibility.html" target="_blank" rel="noopener">${I('check')}הצהרת נגישות</a>
       <button type="button" id="acOut">${I('send')}התנתקות</button>
       <button type="button" id="acDel" class="danger">${I('trash')}מחיקת החשבון</button>
     </div></div>`,root=>{

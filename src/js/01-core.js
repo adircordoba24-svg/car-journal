@@ -87,15 +87,18 @@ function iconFor(title,kind){
 }
 
 /* ---------- state ---------- */
-const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person'];
+const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person','rental'];
 const S={car:null,cars:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:null,ready:new Set(),offline:false};
-const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[]};
+const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[],rental:[]};
 let MAX_CARS=2,PLAN='private';
 let CAR='car';try{CAR=localStorage.getItem('cj-car')||'car';}catch(e){}
 function applyCar(){
   const cars=[...RAW.garage].sort((a,b)=>a.id==='car'?-1:b.id==='car'?1:(a.createdAt||0)-(b.createdAt||0));
-  if(cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
-  S.cars=cars;S.car=cars.find(c=>c.id===CAR)||null;
+  // a temporary car (replacement, rental, abroad) is kept apart from the garage: its id is "rent:<doc id>"
+  const rent=String(CAR).startsWith('rent:')?RAW.rental.find(x=>'rent:'+x.id===CAR&&x.active):null;
+  if(String(CAR).startsWith('rent:')&&!rent&&S.ready.has('rental'))CAR=(cars[0]&&cars[0].id)||'car';
+  if(!rent&&cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
+  S.cars=cars;S.car=rent?Object.assign({},rent,{id:CAR,temp:true,odometer:n(rent.odometer)||n(rent.startOdo)||0}):(cars.find(c=>c.id===CAR)||null);
   for(const c of ['fuel','service','expense','reminder','paper'])S[c]=RAW[c].filter(r=>(r.carId||'car')===CAR||r.carId==='*');
   S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;
 }
@@ -200,10 +203,12 @@ async function boot(){
   window.claude.use('sample').then(async s=>{sample=s; if(s){try{const l=await s.limits();imgOK=!!l?.images;}catch(e){}} render();}).catch(()=>{});
 }
 const col=c=>db.collection(c);
-async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'?{}:{carId:CAR},data)); }
-async function updRec(c,id,data){ return col(c).doc(id).update(data); }
-async function setRec(c,id,data){ return col(c).doc(id).set(data); }
-async function delRec(c,id){ return col(c).doc(id).delete(); }
+// writes to the temporary car go to its own collection
+const tgt=(c,id)=>c==='garage'&&String(id).startsWith('rent:')?['rental',String(id).slice(5)]:[c,id];
+async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'||c==='rental'?{}:{carId:CAR},data)); }
+async function updRec(c,id,data){ const [k,i]=tgt(c,id); return col(k).doc(i).update(data); }
+async function setRec(c,id,data){ const [k,i]=tgt(c,id); if(k==='rental'){const {id:_x,temp:_t,...rest}=data;data=rest;} return col(k).doc(i).set(data); }
+async function delRec(c,id){ const [k,i]=tgt(c,id); return col(k).doc(i).delete(); }
 async function bumpOdo(v){
   v=n(v); if(!v||!S.car) return;
   if(v>(n(S.car.odometer)||0)) await updRec('garage',S.car.id,{odometer:v,odoUpdatedAt:today()});
