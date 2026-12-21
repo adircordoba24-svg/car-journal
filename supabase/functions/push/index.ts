@@ -58,6 +58,34 @@ async function sendTo(userId: string, payload: object) {
   return sent;
 }
 
+/* ---- language: the user's choice is in docs person/prefs; texts for English and Spanish ---- */
+type Lang = "he" | "en" | "es";
+const TX: Record<Lang, Record<string, string>> = {
+  he: { kmOver: "באיחור {} ק״מ", kmLeft: "עוד {} ק״מ", dOver: "באיחור {} ימים", today: "היום", tomorrow: "מחר", dLeft: "עוד {} ימים", reminder: "תזכורת", reminders: "{} תזכורות", app: "יומן הרכב", more: "ועוד {}", car: "הרכב",
+    tkOne: "יומן הרכב: לבדוק את הדוח", tkMany: "יומן הרכב: {} דוחות לבדיקה", tk: "הדוח", bad1: "נמצא פגם אפשרי", badN: "נמצאו {} פגמים אפשריים", warn: "יש כמה דברים לבדוק", ok: "נראה תקין, כדאי לאשר", wait: "מחכה לבדיקה", cancelBy: ". בקשה לביטול עד {}", test: "ההתראות פועלות. נזכיר לך כשטיפול, טסט או בדיקה מתקרבים." },
+  en: { kmOver: "{} km overdue", kmLeft: "{} km to go", dOver: "{} days overdue", today: "today", tomorrow: "tomorrow", dLeft: "in {} days", reminder: "reminder", reminders: "{} reminders", app: "Car Journal", more: "and {} more", car: "The car",
+    tkOne: "Car Journal: check the ticket", tkMany: "Car Journal: {} tickets to check", tk: "The ticket", bad1: "a possible defect was found", badN: "{} possible defects were found", warn: "a few things to check", ok: "looks valid, worth confirming", wait: "waiting to be checked", cancelBy: ". Cancellation request by {}", test: "Notifications are on. We'll remind you when a service, inspection or check is coming up." },
+  es: { kmOver: "retraso de {} km", kmLeft: "faltan {} km", dOver: "retraso de {} días", today: "hoy", tomorrow: "mañana", dLeft: "en {} días", reminder: "recordatorio", reminders: "{} recordatorios", app: "Diario del coche", more: "y {} más", car: "El coche",
+    tkOne: "Diario del coche: revisa la multa", tkMany: "Diario del coche: {} multas por revisar", tk: "La multa", bad1: "se encontró un posible defecto", badN: "se encontraron {} posibles defectos", warn: "hay algunas cosas que revisar", ok: "parece correcta, conviene confirmarla", wait: "pendiente de revisión", cancelBy: ". Solicitud de anulación hasta el {}", test: "Las notificaciones están activadas. Te avisaremos cuando se acerque un mantenimiento, la ITV o una revisión." },
+};
+const tx = (l: Lang, k: string, v?: string | number) => TX[l][k].replace("{}", String(v ?? ""));
+// reminder titles the app wrote in Hebrew are translated with the app's own dictionary (i18n/en.js, i18n/es.js)
+const DICT: Partial<Record<Lang, Record<string, string>>> = {};
+async function dict(l: Lang) {
+  if (l === "he") return {};
+  if (!DICT[l]) {
+    try { const t = await (await fetch(APP_URL + `i18n/${l}.js`)).text(); DICT[l] = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    catch { DICT[l] = {}; }
+  }
+  return DICT[l]!;
+}
+const trTitle = (d: Record<string, string>, s: string) => d[String(s || "").trim()] || s;
+async function langOf(uid: string): Promise<Lang> {
+  const r = await (await rest(`docs?user_id=eq.${uid}&collection=eq.person&id=eq.prefs&select=data`)).json().catch(() => []);
+  const l = r && r[0] && r[0].data && r[0].data.lang;
+  return l === "en" || l === "es" ? l : "he";
+}
+
 /* ---- reminders, same rules as the app ---- */
 const num = (v: any) => { const x = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[^\d.\-]/g, "")); return isFinite(x) ? x : null; };
 const todayIL = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10); // Israel date is close enough at 09:30
@@ -65,7 +93,7 @@ const addDays = (d: string, k: number) => { const x = new Date(d + "T12:00:00Z")
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 const fmtKm = (k: number) => Math.round(k).toLocaleString("en-US");
 
-function dueItems(car: any, recs: any) {
+function dueItems(car: any, recs: any, lang: Lang = "he", d: Record<string, string> = {}) {
   const t = todayIL();
   let odo = num(car.odometer) || 0;
   const pts = [...recs.fuel, ...recs.service].filter((r: any) => num(r.odo) && r.date);
@@ -87,9 +115,9 @@ function dueItems(car: any, recs: any) {
     if (!due) continue;
     const kmBinding = kmLeft !== null && (daysLeft === null || kmLeft / kpd < daysLeft);
     let when: string;
-    if (kmBinding) when = kmLeft! <= 0 ? `באיחור ${fmtKm(-kmLeft!)} ק״מ` : `עוד ${fmtKm(kmLeft!)} ק״מ`;
-    else when = daysLeft! < 0 ? `באיחור ${-daysLeft!} ימים` : daysLeft === 0 ? "היום" : daysLeft === 1 ? "מחר" : `עוד ${daysLeft} ימים`;
-    out.push({ key: `${r.carId || "car"}:${r.id}`, line: `${r.title || "תזכורת"}: ${when}`, over });
+    if (kmBinding) when = kmLeft! <= 0 ? tx(lang, "kmOver", fmtKm(-kmLeft!)) : tx(lang, "kmLeft", fmtKm(kmLeft!));
+    else when = daysLeft! < 0 ? tx(lang, "dOver", -daysLeft!) : daysLeft === 0 ? tx(lang, "today") : daysLeft === 1 ? tx(lang, "tomorrow") : tx(lang, "dLeft", daysLeft!);
+    out.push({ key: `${r.carId || "car"}:${r.id}`, line: `${r.title ? trTitle(d, r.title) : tx(lang, "reminder")}: ${when}`, over });
   }
   return out.sort((a, b) => Number(b.over) - Number(a.over));
 }
@@ -100,28 +128,31 @@ async function runDaily() {
   const t = todayIL();
   let notified = 0;
   for (const uid of users) {
-    const docs = await (await rest(`docs?user_id=eq.${uid}&collection=in.(garage,fuel,service,reminder)&select=collection,id,data`)).json();
+    const lang = await langOf(uid), d = await dict(lang);
+    const docs = await (await rest(`docs?user_id=eq.${uid}&collection=in.(garage,fuel,service,reminder,rental)&select=collection,id,data`)).json();
     const sentRows = await (await rest(`push_sent?user_id=eq.${uid}&select=rem_key,sent_on`)).json();
     const sent = new Map(sentRows.map((r: any) => [r.rem_key, r.sent_on]));
     const cars = docs.filter((d: any) => d.collection === "garage" && !d.data.example);
+    // an open temporary car (replacement / rental): its return date and fill-up reminders
+    for (const r of docs.filter((d: any) => d.collection === "rental" && d.data.active)) cars.push({ collection: "garage", id: "rent:" + r.id, data: { ...r.data, odometer: r.data.odometer || r.data.startOdo || 0 } });
     // reminders shared by all cars: driver license, refresher course, ticket payments
     const global = docs.filter((d: any) => d.collection === "reminder" && d.data.carId === "*").map((d: any) => ({ id: d.id, ...d.data }));
     if (global.length && cars.length) {
-      const items = dueItems(cars[0].data, { fuel: [], service: [], reminder: global })
+      const items = dueItems(cars[0].data, { fuel: [], service: [], reminder: global }, lang, d)
         .filter((x) => { const last = sent.get(x.key) as string | undefined; return !last || daysBetween(last, t) >= 3; });
       if (items.length) {
-        const n = await sendTo(uid, { title: items.length === 1 ? "יומן הרכב: תזכורת" : `יומן הרכב: ${items.length} תזכורות`, body: items.slice(0, 4).map((x) => x.line).join("\n"), url: APP_URL + "#reminder", tag: "rem-global" });
+        const n = await sendTo(uid, { title: `${tx(lang, "app")}: ${items.length === 1 ? tx(lang, "reminder") : tx(lang, "reminders", items.length)}`, body: items.slice(0, 4).map((x) => x.line).join("\n"), url: APP_URL + "#reminder", tag: "rem-global" });
         if (n) { notified++; await rest("push_sent", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(items.map((x) => ({ user_id: uid, rem_key: x.key, sent_on: t }))) }); }
       }
     }
     for (const c of cars) {
       const mine = (col: string) => docs.filter((d: any) => d.collection === col && (d.data.carId || "car") === c.id).map((d: any) => ({ id: d.id, ...d.data }));
-      const items = dueItems(c.data, { fuel: mine("fuel"), service: mine("service"), reminder: mine("reminder") })
+      const items = dueItems(c.data, { fuel: mine("fuel"), service: mine("service"), reminder: mine("reminder") }, lang, d)
         .filter((x) => { const last = sent.get(x.key) as string | undefined; return !last || daysBetween(last, t) >= 3; });
       if (!items.length) continue;
-      const name = c.data.nickname || [c.data.make, c.data.model].filter(Boolean).join(" ") || "הרכב";
-      const title = items.length === 1 ? `${name}: תזכורת` : `${name}: ${items.length} תזכורות`;
-      const body = items.slice(0, 4).map((x) => x.line).join("\n") + (items.length > 4 ? `\nועוד ${items.length - 4}` : "");
+      const name = c.data.nickname || [c.data.make, c.data.model].filter(Boolean).join(" ") || tx(lang, "car");
+      const title = `${name}: ${items.length === 1 ? tx(lang, "reminder") : tx(lang, "reminders", items.length)}`;
+      const body = items.slice(0, 4).map((x) => x.line).join("\n") + (items.length > 4 ? "\n" + tx(lang, "more", items.length - 4) : "");
       const n = await sendTo(uid, { title, body, url: APP_URL + "#reminder", tag: `rem-${c.id}`, car: c.id });
       if (n) {
         notified++;
@@ -139,6 +170,7 @@ async function runEvening() {
   let notified = 0;
   const fmt = (s: string) => { const [y, m, d] = s.split("-"); return `${+d}/${+m}`; };
   for (const uid of users) {
+    const lang = await langOf(uid), dd = await dict(lang);
     const tickets = await (await rest(`docs?user_id=eq.${uid}&collection=eq.ticket&select=id,data`)).json();
     const sentRows = await (await rest(`push_sent?user_id=eq.${uid}&rem_key=like.tkeve*&select=rem_key,sent_on`)).json();
     const sent = new Map(sentRows.map((r: any) => [r.rem_key, r.sent_on]));
@@ -153,11 +185,11 @@ async function runEvening() {
     });
     if (!due.length) continue;
     const lines = due.slice(0, 3).map((x: any) => {
-      const d = x.data, what = d.description || "הדוח";
-      const found = d.checkBad ? `נמצאו ${d.checkBad === 1 ? "פגם אפשרי" : d.checkBad + " פגמים אפשריים"}` : d.checkWarn ? "יש כמה דברים לבדוק" : d.checkS === "ok" ? "נראה תקין, כדאי לאשר" : "מחכה לבדיקה";
-      return `${what}: ${found}${d.cancelBy ? `. בקשה לביטול עד ${fmt(d.cancelBy)}` : ""}`;
+      const d = x.data, what = d.description ? trTitle(dd, d.description) : tx(lang, "tk");
+      const found = d.checkBad ? (d.checkBad === 1 ? tx(lang, "bad1") : tx(lang, "badN", d.checkBad)) : d.checkWarn ? tx(lang, "warn") : d.checkS === "ok" ? tx(lang, "ok") : tx(lang, "wait");
+      return `${what}: ${found}${d.cancelBy ? tx(lang, "cancelBy", fmt(d.cancelBy)) : ""}`;
     });
-    const n = await sendTo(uid, { title: due.length === 1 ? "יומן הרכב: לבדוק את הדוח" : `יומן הרכב: ${due.length} דוחות לבדיקה`, body: lines.join("\n"), url: APP_URL + "#tickets", tag: "tkcheck" });
+    const n = await sendTo(uid, { title: due.length === 1 ? tx(lang, "tkOne") : tx(lang, "tkMany", due.length), body: lines.join("\n"), url: APP_URL + "#tickets", tag: "tkcheck" });
     if (n) { notified++; await rest("push_sent", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(due.map((x: any) => ({ user_id: uid, rem_key: "tkeve:" + x.id, sent_on: t }))) }); }
   }
   return { users: users.length, notified };
@@ -180,7 +212,8 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: "unauthorized" }, 401);
   if (body.action === "key") return json({ publicKey: cfg.public_key });
   if (body.action === "test") {
-    const n = await sendTo(user.id, { title: "יומן הרכב", body: "ההתראות פועלות. נזכיר לך כשטיפול, טסט או בדיקה מתקרבים.", url: APP_URL, tag: "test" });
+    const lang = await langOf(user.id);
+    const n = await sendTo(user.id, { title: tx(lang, "app"), body: tx(lang, "test"), url: APP_URL, tag: "test" });
     return json({ sent: n });
   }
   return json({ error: "bad_action" }, 400);

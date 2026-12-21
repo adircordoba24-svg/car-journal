@@ -172,7 +172,7 @@ function carForm(){
    <div class="field"><label for="cMk">יצרן</label><input type="text" id="cMk" value="${esc(c.make||'')}" required></div>
    <div class="field"><label for="cMd">דגם</label><input type="text" id="cMd" value="${esc(c.model||'')}" required></div>
    <div class="field"><label for="cY">שנת ייצור</label><input type="number" id="cY" value="${esc(c.year||'')}"></div>
-   <div class="field"><label for="cF">סוג דלק</label><select id="cF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option ${c.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
+   <div class="field"><label for="cF">סוג דלק</label><select id="cF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option value="${x}" ${c.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
    <div class="field"><label for="cT">נפח מכל (ליטר)</label><input type="number" id="cT" value="${esc(c.tankL||'')}"></div>
    <div class="field"><label for="cO">קילומטראז׳ נוכחי</label><input type="number" id="cO" value="${esc(c.odometer||'')}" required></div>
    <div class="field"><label for="cPF">לחץ אוויר קדמי (PSI)</label><input type="number" id="cPF" value="${esc(c.psiFront||'')}"></div>

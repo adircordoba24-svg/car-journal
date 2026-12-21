@@ -18,6 +18,9 @@ const SIZES = [
 ];
 const THEMES = ["dark", "light"];
 const ONLY = process.argv[2]; // optional: run one screen by name
+// CJ_LANG=en or es: the same screens in English or Spanish (left to right), and any Hebrew text left on screen fails
+const LANG = process.env.CJ_LANG || "";
+const ONLY_SIZES = process.env.CJ_SIZES ? process.env.CJ_SIZES.split(",") : null;
 
 // the checks run inside the page
 function inspect(rootSel) {
@@ -97,6 +100,12 @@ const SCREENS = [
   ["warning-light", "#q", async (p) => { await p.click("[data-act=quick]"); await p.waitForTimeout(250); await p.click(".qbtn[data-act=light]"); await p.waitForTimeout(250); await p.setInputFiles("#lgF", { name: "l.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }); await p.waitForFunction(() => document.querySelector(".light"), null, { timeout: 5000 }); }, ".sheet"],
   ["buyer-link", "#q", async (p) => { await p.click('[data-nav="service"]'); await p.waitForTimeout(300); await p.click("[data-act=report]"); await p.waitForTimeout(300); await p.click(".sheet [data-act=share]"); await p.waitForTimeout(400); await p.click("#shGo"); await p.waitForFunction(() => document.querySelector(".sh-link"), null, { timeout: 5000 }); }, ".sheet"],
   ["calendar", "#q", async (p) => { await p.click('[data-nav="reminder"]'); await p.waitForTimeout(300); await p.click(".sec-title [data-act=calendar]"); await p.waitForTimeout(400); }, ".sheet"],
+  ["estimate", "#q", async (p) => { await p.click('[data-nav="service"]'); await p.waitForTimeout(300); await p.locator(".est-row").first().click(); }, ".sheet"],
+  ["rental-form", "#q", async (p) => { await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=rentNew]"); }, ".sheet"],
+  ["rental-home", "#q", async (p) => { await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=rentNew]"); await p.waitForTimeout(300); await p.fill("#rMk", "יונדאי"); await p.fill("#rMd", "i20"); await p.fill("#rO", "12000"); await p.fill("#rPd", "150"); await p.click("#rf button[type=submit]"); await p.waitForTimeout(1200); }],
+  ["valuation", "#q", async (p) => { await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=valuation]"); await p.waitForFunction(() => /שווי|value|valor/i.test(document.querySelector("#valOut").innerText), null, { timeout: 5000 }); }, ".sheet"],
+  ["transfer", "#q", async (p) => { await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=transfer]"); await p.waitForTimeout(400); await p.click("#trGo"); await p.waitForFunction(() => document.querySelector(".tr-code"), null, { timeout: 5000 }); }, ".sheet"],
+  ["claim", "#q", async (p) => { await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=claim]"); await p.waitForTimeout(300); await p.fill("#clC", "QQQQ-2222-RRRR"); await p.click("#clGo"); await p.waitForTimeout(600); }, ".sheet"],
   ["onb-plate", "#new", async (p) => { for (let i = 0; i < 5; i++) { await p.click("#onbNext"); await p.waitForTimeout(300); } await p.fill("#oP", "1234567"); await p.click("#oGov"); await p.waitForTimeout(800); }, ".onb"],
   ["quick-sheet", "#q", async (p) => p.click("[data-act=quick]"), ".sheet"],
   ["voice-sheet", "#q", async (p) => { await p.click("[data-act=quick]"); await p.waitForTimeout(250); await p.click(".qbtn[data-act=voice]"); }, ".sheet"],
@@ -106,9 +115,31 @@ const SCREENS = [
   ["fleet-import", "#q", async (p) => {
     await p.click("[data-act=flImport]"); await p.waitForTimeout(250);
     await p.setInputFiles("#imF", { name: "cars.csv", mimeType: "text/csv", buffer: Buffer.from("מספר רישוי,יצרן,דגם,ק״מ,טסט עד,נהג\n5678901,יונדאי,i20,40000,15/03/2027,רונית לוי\n6789012,פולקסווגן,גולף,73000,2027-01-31,\n") });
-    await p.waitForFunction(() => /נמצאו/.test(document.querySelector("#imOut").innerText), null, { timeout: 5000 });
+    await p.waitForFunction(() => /נמצאו|found|encontrad/i.test(document.querySelector("#imOut").innerText), null, { timeout: 5000 });
   }, ".sheet", "window.__fleet=true"],
 ];
+
+// Hebrew text still showing in English or Spanish: user data from the sample account is allowed (names, garages, notes)
+// Hebrew words in the test account's own data (car names, garages, people): those stay as the user typed them
+const MOCK_WORDS = [...new Set(((fs.readFileSync(path.resolve(__dirname, "mock-supabase.js"), "utf8") + fs.readFileSync(__filename, "utf8")).match(/[\u0590-\u05FF][\u0590-\u05FF׳״־]*/g) || []))];
+function untranslated([rootSel, mockWords]) {
+  const MW = new Set(mockWords), userData = (t) => (t.match(/[\u0590-\u05FF][\u0590-\u05FF׳״־]*/g) || []).every((w) => MW.has(w) || MW.has(w.slice(1)));
+  const root = document.querySelector(rootSel) || document.body, out = [];
+  if (document.documentElement.dir !== "ltr") out.push(["not-ltr", document.documentElement.dir]);
+  const HEB = /[\u0590-\u05FF]/, it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = it.nextNode())) {
+    const el = n.parentElement;
+    if (!HEB.test(n.nodeValue) || !el || el.closest("[data-noi18n],script,style,textarea,input") || userData(n.nodeValue)) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+    out.push(["hebrew", n.nodeValue.trim().slice(0, 80)]);
+  }
+  // the bottom bar: longer words in English and Spanish must not run into each other
+  const navs = [...document.querySelectorAll("#nav button span")].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0).sort((a, b) => a.left - b.left);
+  for (let i = 1; i < navs.length; i++) if (navs[i].left < navs[i - 1].right - 0.5 && Math.abs(navs[i].top - navs[i - 1].top) < 10) out.push(["nav-overlap", i]);
+  for (const el of root.querySelectorAll("[placeholder],[aria-label],[title]")) for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && HEB.test(v) && !el.closest("[data-noi18n]")) out.push(["hebrew-" + a, v.slice(0, 80)]); }
+  return out;
+}
 
 async function runCombo(browser, sname, size, theme, log, errors) {
   let failed = 0, checked = 0;
@@ -118,6 +149,7 @@ async function runCombo(browser, sname, size, theme, log, errors) {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(name + ": " + e.message));
     if (init) await p.addInitScript(init);
+    if (LANG) await p.addInitScript(`try{localStorage.setItem("cj-lang","${LANG}")}catch(e){}`);
     await p.goto(APP + hash);
     await p.waitForFunction(() => document.querySelector("#view .card,#view .kpis"), null, { timeout: 15000 }).catch(() => {});
     await p.evaluate(() => { const s = document.getElementById("splash"); if (s) s.remove(); });
@@ -125,7 +157,8 @@ async function runCombo(browser, sname, size, theme, log, errors) {
     try { await act(p); } catch (e) { failed++; log.push(`  ✗ ${name} · ${sname} · ${theme}: could not open (${e.message.split("\n")[0]})`); await p.close(); continue; }
     await p.waitForTimeout(600);
     const problems = await p.evaluate(inspect, rootSel || "#view");
-    await p.screenshot({ path: path.join(SHOTS, `${name}-${sname}-${theme}.png`) });
+    if (LANG) problems.push(...(await p.evaluate(untranslated, [rootSel || "#view", MOCK_WORDS])));
+    await p.screenshot({ path: path.join(SHOTS, `${LANG ? LANG + "-" : ""}${name}-${sname}-${theme}.png`) });
     checked++;
     const uniq = [...new Map(problems.map((x) => [x.join("|"), x])).values()];
     if (uniq.length) { failed++; log.push(`  ✗ ${name} · ${sname} · ${theme}`); uniq.slice(0, 12).forEach((x) => log.push("      " + x.join("  "))); if (uniq.length > 12) log.push(`      …and ${uniq.length - 12} more`); }
@@ -139,7 +172,7 @@ async function runCombo(browser, sname, size, theme, log, errors) {
 (async () => {
   const browser = await chromium.launch();
   const errors = [], jobs = [];
-  for (const [sname, size] of SIZES) for (const theme of THEMES) jobs.push([sname, size, theme]);
+  for (const [sname, size] of SIZES) for (const theme of THEMES) if (!ONLY_SIZES || ONLY_SIZES.includes(sname)) jobs.push([sname, size, theme]);
   let failed = 0, checked = 0;
   for (let i = 0; i < jobs.length; i += 4) {
     const batch = jobs.slice(i, i + 4).map(async ([sname, size, theme]) => { const log = []; const r = await runCombo(browser, sname, size, theme, log, errors); return { r, log }; });

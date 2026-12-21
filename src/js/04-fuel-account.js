@@ -87,9 +87,10 @@ function fillAgentQuota(){const el=$('#agQuota');if(!el||!window.cjAccount)retur
 async function accountSheet(){
   const A=window.cjAccount;if(!A)return;
   openModal('החשבון שלי',`<div class="stack" style="gap:18px">
-    <div class="small muted" dir="ltr" style="text-align:right">${esc(A._email||'')}</div>
+    <div class="small muted" dir="ltr" style="text-align:${RTL?'right':'left'}">${esc(A._email||'')}</div>
     <div class="acct-q" id="acQ"><div class="small muted">טוען את המכסה…</div></div>
     <div class="acct-list">
+      ${window.cjLangSelect?`<label class="acct-lang" for="acLang">${I('chat')}<span>שפה</span>${window.cjLangSelect('acLang')}</label>`:''}
       <button type="button" data-act="car">${I('edit')}פרטי הרכב</button>
       <button type="button" data-act="cars">${I('car')}הרכבים שלי (${S.cars.length} מתוך ${MAX_CARS})</button>
       <button type="button" id="acPush">${I('bell')}<span id="acPushTxt">התראות לטלפון</span><span class="acct-state" id="acPushState"></span></button>
@@ -99,6 +100,7 @@ async function accountSheet(){
       <button type="button" data-act="restore">${I('undo')}שחזור מגיבוי</button>
       <a href="privacy.html" target="_blank" rel="noopener">${I('shield')}מדיניות פרטיות</a>
       <a href="terms.html" target="_blank" rel="noopener">${I('list')}תנאי שימוש</a>
+      <a href="accessibility.html" target="_blank" rel="noopener">${I('check')}הצהרת נגישות</a>
       <button type="button" id="acOut">${I('send')}התנתקות</button>
       <button type="button" id="acDel" class="danger">${I('trash')}מחיקת החשבון</button>
     </div></div>`,root=>{
@@ -164,7 +166,7 @@ function deleteAccountSheet(){
     <div class="field"><label for="delTxt">כדי לאשר, הקלד <b>מחק</b></label><input type="text" id="delTxt" autocomplete="off"></div>
     <div class="formacts"><button class="btn primary" id="delGo" disabled style="background:var(--crit);border-color:var(--crit)">${I('trash')}מחיקה לצמיתות</button><button class="btn ghost" data-act="close">ביטול</button></div>`,root=>{
     const t=root.querySelector('#delTxt'),g=root.querySelector('#delGo');
-    t.oninput=()=>{g.disabled=t.value.trim()!=='מחק';};
+    t.oninput=()=>{g.disabled=!isDelWord(t.value);};
     g.onclick=async()=>{busy(g,true,'מוחק…');try{await window.cjAccount.deleteAccount();}catch(e){busy(g,false);toast('המחיקה נכשלה. נסה שוב או פנה אלינו.');}};
   });
 }

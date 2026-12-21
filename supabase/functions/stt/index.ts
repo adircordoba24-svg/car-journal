@@ -49,8 +49,9 @@ Deno.serve(async (req) => {
   const fd = new FormData();
   fd.append("file", new Blob([bytes], { type }), `clip.${ext}`);
   fd.append("model", MODEL);
-  fd.append("language", "he");
-  fd.append("prompt", PROMPT);
+  const lang = ["he", "en", "es"].includes(body.lang) ? body.lang : "he";
+  fd.append("language", lang);
+  if (lang === "he") fd.append("prompt", PROMPT);
   fd.append("response_format", "json");
   const r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
   const out = await r.json().catch(() => ({}));

@@ -13,9 +13,14 @@ function carSheet(){
     ${isBiz()&&S.cars.length>1?`<button type="button" class="btn block" id="carFleet">${I('grid')}כל הצי במסך אחד</button>`:''}
     <div class="carlist">${list}</div>
     ${canAdd?`<button type="button" class="btn primary block" id="carAdd">${I('plus')}הוספת רכב${PLAN==='business'?'':' שני'}</button>`:`<p class="small muted" style="margin:0">${PLAN==='business'?`החשבון העסקי שלך כולל עד ${MAX_CARS} רכבים.`:`חשבון פרטי כולל עד ${MAX_CARS} רכבים. מנהל יותר רכבים, לעסק או למשפחה? <button type="button" class="linkbtn" data-act="bizAsk">חשבון עסקי</button>`}</p>`}
-    ${S.car&&!S.car.example&&window.cjSB?`<button type="button" class="btn block" data-act="govInfo">${I('search')}נתוני משרד התחבורה וריקולים</button>`:''}
-    ${S.car&&!S.car.example?`<button type="button" class="btn block" data-act="report">${I('doc')}דוח היסטוריה של ${esc(carName(S.car))} (PDF)</button>`:''}
-    ${S.cars.length>1&&S.car?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
+    ${(()=>{const act=activeRentals();const past=RAW.rental.filter(r=>!r.active).length;
+      return `<div class="car-temp"><div class="eyebrow" style="margin-bottom:6px">רכב זמני</div>${act.map(r=>`<button type="button" class="caropt ${'rent:'+r.id===CAR?'on':''}" data-act="rentGo" data-id="${esc(r.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(rentName(r))}</b><span>${esc(RENT_KIND[r.kind]||'')}${r.end?` · להחזרה ${fmtD(r.end)}`:''}</span></div>${'rent:'+r.id===CAR?`<span class="chk">${I('check')}</span>`:''}</button>`).join('')}
+      ${act.length?'':`<button type="button" class="btn block" data-act="rentNew">${I('plus')}רכב חלופי, השכרה או רכב שאול</button>`}${past?`<button type="button" class="linkbtn" data-act="rentHist" style="margin-top:6px">רכבים זמניים קודמים (${past})</button>`:''}</div>`;})()}
+    ${S.car&&!S.car.example&&!S.car.temp?`<div class="car-sell"><div class="eyebrow" style="margin-bottom:6px">מכירה</div><div class="stack" style="gap:8px"><button type="button" class="btn block" data-act="valuation">${I('chart')}כמה שווה ה${esc(carName(S.car))}?</button><button type="button" class="btn block" data-act="transfer">${I('send')}מכרתי את הרכב: העברת ההיסטוריה לקונה</button></div></div>`:''}
+    ${window.cjSB?`<button type="button" class="linkbtn" data-act="claim">קיבלת קוד העברה מהבעלים הקודמים?</button>`:''}
+    ${S.car&&!S.car.example&&!S.car.temp&&window.cjSB?`<button type="button" class="btn block" data-act="govInfo">${I('search')}נתוני משרד התחבורה וריקולים</button>`:''}
+    ${S.car&&!S.car.example&&!S.car.temp?`<button type="button" class="btn block" data-act="report">${I('doc')}דוח היסטוריה של ${esc(carName(S.car))} (PDF)</button>`:''}
+    ${S.cars.length>1&&S.car&&!S.car.temp?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
   </div>`,root=>{
     root.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{closeModal();switchCar(b.dataset.car);});
     const a=root.querySelector('#carAdd');if(a)a.onclick=()=>{closeModal();let id='car';for(let i=2;S.cars.some(c=>c.id===id);i++)id='car'+i;onboarding(2,{carId:id});};
@@ -30,7 +35,7 @@ function deleteCarSheet(){
     <div class="field"><label for="cdTxt">כדי לאשר, הקלד <b>מחק</b></label><input type="text" id="cdTxt" autocomplete="off"></div>
     <div class="formacts"><button class="btn primary" id="cdYes" style="background:var(--crit);border-color:var(--crit)">${I('trash')}מחיקה</button><button class="btn ghost" data-act="close">ביטול</button></div>`,root=>{
     root.querySelector('#cdYes').onclick=async e=>{
-      if(root.querySelector('#cdTxt').value.trim()!=='מחק'){toast('צריך להקליד מחק');shake(root.querySelector('#cdTxt').closest('.field'));return;}
+      if(!isDelWord(root.querySelector('#cdTxt').value)){toast('צריך להקליד מחק');shake(root.querySelector('#cdTxt').closest('.field'));return;}
       busy(e.currentTarget,true,'מוחק…');
       try{
         for(const [k,r] of recs){await delRec(k,r.id);for(const f of [r.receipt,...(r.files||[])])if(f&&f.id&&assets&&assets.delete)await Promise.resolve(assets.delete(f.id)).catch(()=>{});}
@@ -93,7 +98,7 @@ function onboarding(step,st){
     nx.onclick=()=>cur<slides.length-1?goTo(cur+1):onboarding(2,st);
     el.querySelector('#onbSkipI').onclick=()=>onboarding(2,st);
     el.querySelector('#onbLater').onclick=()=>close(true);
-    el.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'&&cur<slides.length-1)goTo(cur+1);if(e.key==='ArrowRight'&&cur>0)goTo(cur-1);});
+    el.addEventListener('keydown',e=>{const fwd=RTL?'ArrowLeft':'ArrowRight',back=RTL?'ArrowRight':'ArrowLeft';if(e.key===fwd&&cur<slides.length-1)goTo(cur+1);if(e.key===back&&cur>0)goTo(cur-1);});
     return;
   }
   if(step===2){
@@ -106,7 +111,7 @@ function onboarding(step,st){
         <div class="field"><label for="oMk">יצרן *</label><input type="text" id="oMk" value="${esc(st.make||'')}" placeholder="טויוטה, קיה, שברולט…" autocomplete="off"></div>
         <div class="field"><label for="oMd">דגם *</label><input type="text" id="oMd" value="${esc(st.model||'')}" placeholder="קורולה, פיקנטו…" autocomplete="off"></div>
         <div class="field"><label for="oY">שנת ייצור</label><input type="number" id="oY" inputmode="numeric" value="${esc(st.year||'')}"></div>
-        <div class="field"><label for="oF">סוג דלק</label><select id="oF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option ${st.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
+        <div class="field"><label for="oF">סוג דלק</label><select id="oF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option value="${x}" ${st.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
         <div class="field"><label for="oO">קילומטראז׳ נוכחי *</label><input type="number" id="oO" inputmode="numeric" value="${esc(st.odometer||'')}"></div>
         <div class="err full" id="onbErr" role="alert" style="color:var(--crit);font-size:14px;min-height:1.2em"></div>
         <div class="onb-acts full"><button class="btn primary block" type="submit">המשך</button><button class="onb-skip" type="button" id="onbBack">חזרה</button></div>

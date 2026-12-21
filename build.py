@@ -25,6 +25,16 @@ def tag(text):
 (root / "app.js").write_text(js)
 shim = (root / "supabase-shim.js").read_text()
 
+# languages: src/i18n/<lang>.json (Hebrew text -> translation) -> i18n/<lang>.js
+import json
+i18n_v = {}
+for f in sorted((src / "i18n").glob("*.json")):
+    d = json.loads(f.read_text())
+    out = "window.cjI18nDict&&window.cjI18nDict(%s,%s);\n" % (json.dumps(f.stem), json.dumps(d, ensure_ascii=False, separators=(",", ":")))
+    (root / "i18n" / (f.stem + ".js")).write_text(out)
+    i18n_v[f.stem] = tag(out)
+core = (root / "i18n" / "core.js").read_text()
+
 head = f"""<!doctype html>
 <html lang="he" dir="rtl">
 <head>
@@ -46,6 +56,8 @@ head = f"""<!doctype html>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<script>window.CJ_I18N_V={json.dumps(i18n_v)}</script>
+<script src="i18n/core.js?v={tag(core)}"></script>
 <style>:root{{padding-top:0;padding-bottom:0}}body{{margin:0}}img{{max-width:100%}}[hidden]{{display:none!important}}</style>
 <link rel="stylesheet" href="app.css?v={tag(css)}">
 <script src="vendor/supabase.js"></script>
@@ -62,4 +74,4 @@ tail = f"""
 """
 html = head + markup + tail
 (root / "index.html").write_text(html)
-print(f"built index.html {len(html)} · app.css {len(css)} · app.js {len(js)} ({len(parts)} parts)")
+print(f"languages: {sorted(i18n_v)} · built index.html {len(html)} · app.css {len(css)} · app.js {len(js)} ({len(parts)} parts)")

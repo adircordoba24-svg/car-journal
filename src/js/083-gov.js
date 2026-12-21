@@ -62,7 +62,7 @@ function govSheet(){
     <h3 style="margin:4px 0 0">ריקולים</h3>
     ${rc.length?`<div class="stack" style="gap:10px">${rc.map(r=>`<div class="rc" data-exact="${r.exact?1:0}"><b>${esc(r.area||'ריקול')}</b>${r.exact?'<span class="pill over">פתוח לרכב שלך</span>':'<span class="pill neutral">לדגם ולשנים שלך</span>'}<p>${esc(r.desc||'')}</p>
       <div class="small muted">${[r.type,r.fix?'תיקון: '+r.fix:'',r.opened?'נפתח '+fmtD(r.opened):r.year?'פורסם ב־'+r.year:''].filter(Boolean).map(esc).join(' · ')}</div>
-      ${r.importer||r.phone?`<div class="small">${esc(r.importer||'')}${r.phone?` · <bdi dir="ltr">${esc(r.phone)}</bdi>`:''}${r.website?` · <a href="${/^https?:/i.test(r.website)?'':'https://'}${esc(String(r.website).toLowerCase())}" target="_blank" rel="noopener">אתר היבואן</a>`:''}</div>`:''}</div>`).join('')}</div>
+      ${r.importer||r.phone?`<div class="small" style="display:flex;flex-wrap:wrap;column-gap:4px"><bdi>${esc(r.importer||'')}</bdi>${r.phone?` · <bdi dir="ltr">${esc(r.phone)}</bdi>`:''}${r.website?` · <a href="${/^https?:/i.test(r.website)?'':'https://'}${esc(String(r.website).toLowerCase())}" target="_blank" rel="noopener">אתר היבואן</a>`:''}</div>`:''}</div>`).join('')}</div>
       <p class="small muted" style="margin:0">ריקול מתקנים בחינם אצל היבואן. ״לדגם ולשנים שלך״ = ייתכן שכבר תוקן ברכב שלך. כדאי לבדוק עם היבואן לפי מספר השלדה.</p>`
     :`<p class="small muted" style="margin:0">${g.checkedAt?'אין ריקולים פתוחים לרכב הזה. 👍':'—'}</p>`}
     <div class="formacts"><button class="btn primary" id="govRe">${I('search')}בדיקה עכשיו</button><a class="btn ghost" href="https://www.gov.il/he/service/recall-vehicle" target="_blank" rel="noopener">בדיקת ריקול באתר הממשלה</a></div></div>`,root=>{

@@ -25,6 +25,7 @@
     ".cj-login .consent{display:flex;gap:8px;align-items:flex-start;text-align:start;font-size:13px;color:var(--muted);line-height:1.5}" +
     ".cj-login .consent input{width:18px;height:18px;margin-top:2px;accent-color:var(--accent);flex:none}" +
     ".cj-login .cj-captcha:empty{display:none}.cj-login .cj-captcha{display:flex;justify-content:center}" +
+    ".cj-login .cj-lang select{width:auto;min-height:44px;margin:0 auto;display:block;padding-inline:14px 32px}" +
     ".cj-login a{color:var(--accent)}.cj-login .legal{font-size:12px;color:var(--faint)}.cj-login .ok{color:var(--ok);font-size:14px}";
   document.head.appendChild(css);
 
@@ -41,7 +42,7 @@
     var key = C.turnstileSiteKey, wid = null, tok = null, waiters = [];
     if (!key) return { on: false, token: function () { return Promise.resolve(null); }, reset: function () {} };
     function render() {
-      wid = window.turnstile.render(box, { sitekey: key, language: "he", appearance: "interaction-only",
+      wid = window.turnstile.render(box, { sitekey: key, language: window.cjLang || "he", appearance: "interaction-only",
         callback: function (t) { tok = t; waiters.splice(0).forEach(function (w) { w(t); }); },
         "expired-callback": function () { tok = null; }, "error-callback": function () { tok = null; } });
     }
@@ -73,7 +74,8 @@
       '<button class="btn primary block" type="submit" id="cjGo">כניסה</button>' +
       '<button class="switch" type="button" id="cjForgot">שכחתי סיסמה</button>' +
       '<button class="switch" type="button" id="cjSwitch">פעם ראשונה? יצירת חשבון</button>' +
-      '<div class="legal"><a href="privacy.html" target="_blank" rel="noopener">מדיניות פרטיות</a> · <a href="terms.html" target="_blank" rel="noopener">תנאי שימוש</a></div></form>';
+      (window.cjLangSelect ? '<div class="cj-lang">' + window.cjLangSelect("cjLang") + '</div>' : '') +
+      '<div class="legal"><a href="privacy.html" target="_blank" rel="noopener">מדיניות פרטיות</a> · <a href="terms.html" target="_blank" rel="noopener">תנאי שימוש</a> · <a href="accessibility.html" target="_blank" rel="noopener">נגישות</a></div></form>';
     document.body.appendChild(el);
     var f = el.querySelector("form"), err = el.querySelector("#cjErr"), go = el.querySelector("#cjGo");
     var passRow = el.querySelector("#cjPass").closest(".field"), consentRow = el.querySelector("#cjConsentRow");
@@ -430,7 +432,7 @@
     },
     transcribe: async function (blob, seconds) {
       var b64 = await new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(String(fr.result).split(",")[1] || ""); }; fr.onerror = rej; fr.readAsDataURL(blob); });
-      var r = await sb.functions.invoke("stt", { body: { audio: b64, type: blob.type || "audio/webm", seconds: seconds || 0 } });
+      var r = await sb.functions.invoke("stt", { body: { audio: b64, type: blob.type || "audio/webm", seconds: seconds || 0, lang: window.cjLang || "he" } });
       if (r.error) {
         var code = "error";
         try { var j = r.error.context && r.error.context.json ? await r.error.context.json() : null; if (j && j.error === "quota_exceeded") throw { code: "quota_exceeded", message: "chat", kind: "chat" }; if (j && j.error) code = j.error; } catch (e) { if (e && e.code) throw e; }
@@ -481,6 +483,15 @@
     }
     return msgs;
   }
+  // English and Spanish users get their answers in their language (the prompts themselves are in Hebrew)
+  var LANG_NAME = { en: "English", es: "Spanish" };
+  function withLang(system) {
+    var l = LANG_NAME[window.cjLang];
+    if (!l) return system;
+    var note = "Language: the user reads the app in " + l + ". Write every human-readable text you produce (answers, notes, titles, descriptions, tips, summaries) in " + l +
+      ", even where the instructions say Hebrew. Keep JSON keys and fixed enumerated values exactly as specified. Currency stays ₪.";
+    return system ? system + "\n\n" + note : note;
+  }
   async function sample(input, opts) {
     opts = opts || {};
     var tier = opts.modelTier === "complex" ? "opus" : "sonnet";
@@ -489,7 +500,7 @@
     var tools = defs.map(function (t) { return { name: t.name, description: t.description || "", input_schema: t.inputSchema || { type: "object", properties: {} } }; });
     for (var round = 0; round < 8; round++) {
       if (opts.signal && opts.signal.aborted) throw { code: "cancelled", message: "cancelled" };
-      var r = await callClaude(tier, messages, { system: opts.system, tools: tools, max_tokens: opts.maxTokens || 1600, purpose: opts.purpose || undefined });
+      var r = await callClaude(tier, messages, { system: withLang(opts.system), tools: tools, max_tokens: opts.maxTokens || 1600, purpose: opts.purpose || undefined });
       var text = (r.content || []).filter(function (b) { return b.type === "text"; }).map(function (b) { return b.text; }).join("");
       if (r.stop_reason === "tool_use") {
         messages.push({ role: "assistant", content: r.content });

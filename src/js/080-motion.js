@@ -7,8 +7,8 @@ const ODO_SHOWN={};
 function odoRoll(v){
   const s=String(Math.round(v||0)).padStart(6,'0');const prev=ODO_SHOWN[CAR];
   const from=prev==null?'000000':String(Math.round(prev)).padStart(6,'0');let lead=true;
-  return `<div class="odo-digits roll" aria-label="${km(v)} קילומטר" data-to="${s}">${[...s].map((c,i)=>{if(c!=='0')lead=false;
-    return `<span class="${lead?'lead':''}" aria-hidden="true"><b class="strip" style="--d:${reduceMotion()?c:from[i]}">${'0123456789'.split('').map(x=>`<i>${x}</i>`).join('')}</b></span>`;}).join('')}<em>ק״מ</em></div>`;
+  return `<div class="odo-digits roll" role="img" aria-label="${km(v)} ק״מ" data-to="${s}">${[...s].map((c,i)=>{if(c!=='0')lead=false;
+    return `<span class="${lead?'lead':''}" aria-hidden="true"><b class="strip" style="--d:${reduceMotion()?c:from[i]}">${'0123456789'.split('').map(x=>`<i>${x}</i>`).join('')}</b></span>`;}).join('')}<em aria-hidden="true">ק״מ</em></div>`;
 }
 function rollOdos(){
   const els=document.querySelectorAll('.odo-digits.roll[data-to]');if(!els.length)return;
@@ -36,6 +36,7 @@ function carHealth(){
 }
 const HEALTH_SHOWN={};
 function healthCard(){
+  if(S.car&&S.car.temp)return rentalCard();
   const h=carHealth();if(!h)return '';
   const R=34,C=2*Math.PI*R;
   return `<button type="button" class="card health" data-act="healthOpen" data-s="${h.lvl.c}" aria-label="מצב הרכב ${h.score} מתוך 100, ${h.lvl.t}">
@@ -69,7 +70,7 @@ function celebrate(title,text){
 }
 const lsGet=k=>{try{return localStorage.getItem(k);}catch(e){return null;}},lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
 function checkMilestones(){
-  if(!S.car||S.car.example||S.ready.size<COLS.length)return;
+  if(!S.car||S.car.example||S.car.temp||S.ready.size<COLS.length)return;
   // kilometers
   const k='cj-ms-km-'+CAR,m=Math.floor(odo()/10000);const was=lsGet(k);
   if(was===null)lsSet(k,String(m));
@@ -96,6 +97,7 @@ function cdParts(d){const ms=new Date(d+'T00:00:00').getTime()-Date.now();const 
 const p2=x=>String(x).padStart(2,'0');
 function cdHTML(d){const p=cdParts(d);if(p.past)return `<b class="cd-days">עבר</b><span class="cd-clock">${fmtD(d)}</span>`;return `<b class="cd-days">${km(p.days)}<small> ימים</small></b><span class="cd-clock" dir="ltr">${p2(p.h)}:${p2(p.m)}:${p2(p.s)}</span>`;}
 function countdownCard(){
+  if(S.car&&S.car.temp)return '';
   const it=countdownItems();if(!it.length)return '';
   return `<section class="card cd-card"><div class="card-head"><h2>ספירה לאחור</h2>${helpBtn('points','הסבר על הנקודות')}</div>
     <div class="cd-grid">${it.map(x=>{const p=cdParts(x.d);const s=p.past?'over':x.k==='clean'||x.k==='pts'?'ok':p.days<=14?'over':p.days<=45?'soon':'ok';

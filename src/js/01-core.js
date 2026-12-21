@@ -1,4 +1,9 @@
-try{document.documentElement.dir="rtl";document.documentElement.lang="he";}catch(e){}
+try{if(!window.cjLang){document.documentElement.dir="rtl";document.documentElement.lang="he";}}catch(e){}
+/* the language layer (i18n/core.js) sets the language; dates follow it, numbers stay in the Israeli format */
+const LANG=window.cjLang||'he',LOC=window.cjLocale||'he-IL',RTL=LANG==='he';
+// the word typed to confirm a delete, in the user's language (the translation of מחק)
+const DEL_WORD=window.cjT?window.cjT('מחק'):'מחק';
+const isDelWord=v=>{v=String(v||'').trim();return v==='מחק'||v.toLowerCase()===DEL_WORD.toLowerCase();};
 /* ---------- icons ---------- */
 const P={
  search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
@@ -61,9 +66,9 @@ const nf2=new Intl.NumberFormat('he-IL',{maximumFractionDigits:2,minimumFraction
 const ils=v=>'₪'+nf0.format(Math.round(+v||0));
 const ils2=v=>'₪'+nf2.format(+v||0);
 const km=v=>nf0.format(Math.round(+v||0));
-const fmtD=s=>s?pd(s).toLocaleDateString('he-IL',{day:'numeric',month:'short',year:'2-digit'}):'—';
+const fmtD=s=>s?pd(s).toLocaleDateString(LOC,{day:'numeric',month:'short',year:'2-digit'}):'—';
 const monthKey=s=>s.slice(0,7);
-const monthName=k=>pd(k+'-15').toLocaleDateString('he-IL',{month:'short'});
+const monthName=k=>pd(k+'-15').toLocaleDateString(LOC,{month:'short'});
 // numbers from forms and from the AI: accepts 291.62, "₪291.62", "291,62", "1,092.50", "14,739"
 const n=v=>{if(typeof v==='number')return isFinite(v)?v:null;if(v==null)return null;let s=String(v).replace(/[^\d.,\-]/g,'');if(!s||s==='-')return null;
   if(s.includes(',')&&s.includes('.'))s=s.replace(/,/g,'');else if(s.includes(','))s=/,\d{1,2}$/.test(s)?s.replace(',','.'):s.replace(/,/g,'');
@@ -87,17 +92,20 @@ function iconFor(title,kind){
 }
 
 /* ---------- state ---------- */
-const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person'];
+const COLS=['garage','fuel','service','expense','reminder','paper','ticket','person','rental'];
 const S={car:null,cars:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:null,ready:new Set(),offline:false};
-const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[]};
+const RAW={garage:[],fuel:[],service:[],expense:[],reminder:[],paper:[],ticket:[],person:[],rental:[]};
 let MAX_CARS=2,PLAN='private';
 let CAR='car';try{CAR=localStorage.getItem('cj-car')||'car';}catch(e){}
 function applyCar(){
   const cars=[...RAW.garage].sort((a,b)=>a.id==='car'?-1:b.id==='car'?1:(a.createdAt||0)-(b.createdAt||0));
-  if(cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
-  S.cars=cars;S.car=cars.find(c=>c.id===CAR)||null;
+  // a temporary car (replacement, rental, abroad) is kept apart from the garage: its id is "rent:<doc id>"
+  const rent=String(CAR).startsWith('rent:')?RAW.rental.find(x=>'rent:'+x.id===CAR&&x.active):null;
+  if(String(CAR).startsWith('rent:')&&!rent&&S.ready.has('rental'))CAR=(cars[0]&&cars[0].id)||'car';
+  if(!rent&&cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
+  S.cars=cars;S.car=rent?Object.assign({},rent,{id:CAR,temp:true,odometer:n(rent.odometer)||n(rent.startOdo)||0}):(cars.find(c=>c.id===CAR)||null);
   for(const c of ['fuel','service','expense','reminder','paper'])S[c]=RAW[c].filter(r=>(r.carId||'car')===CAR||r.carId==='*');
-  S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;
+  S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;saveLang();
 }
 function switchCar(id){if(id===CAR)return;CAR=id;try{localStorage.setItem('cj-car',id);}catch(e){}chatLog.length=0;applyCar();render();toast('עברת ל'+carName(S.car));}
 function carName(c){c=c||{};return c.nickname||[c.make,c.model].filter(Boolean).join(' ')||'הרכב';}
@@ -200,10 +208,19 @@ async function boot(){
   window.claude.use('sample').then(async s=>{sample=s; if(s){try{const l=await s.limits();imgOK=!!l?.images;}catch(e){}} render();}).catch(()=>{});
 }
 const col=c=>db.collection(c);
-async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'?{}:{carId:CAR},data)); }
-async function updRec(c,id,data){ return col(c).doc(id).update(data); }
-async function setRec(c,id,data){ return col(c).doc(id).set(data); }
-async function delRec(c,id){ return col(c).doc(id).delete(); }
+// writes to the temporary car go to its own collection
+const tgt=(c,id)=>c==='garage'&&String(id).startsWith('rent:')?['rental',String(id).slice(5)]:[c,id];
+async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'||c==='rental'?{}:{carId:CAR},data)); }
+async function updRec(c,id,data){ const [k,i]=tgt(c,id); return col(k).doc(i).update(data); }
+// the server sends notifications in the language the user picked: keep it in person/prefs
+let langSaved=false;
+function saveLang(){
+  if(langSaved||!db||!S.ready.has('person'))return;langSaved=true;
+  const p=RAW.person.find(x=>x.id==='prefs');
+  if(!p||p.lang!==LANG)setTimeout(()=>setRec('person','prefs',Object.assign({},p?(({id,...o})=>o)(p):{},{lang:LANG})).catch(()=>{langSaved=false;}),0);
+}
+async function setRec(c,id,data){ const [k,i]=tgt(c,id); if(k==='rental'){const {id:_x,temp:_t,...rest}=data;data=rest;} return col(k).doc(i).set(data); }
+async function delRec(c,id){ const [k,i]=tgt(c,id); return col(k).doc(i).delete(); }
 async function bumpOdo(v){
   v=n(v); if(!v||!S.car) return;
   if(v>(n(S.car.odometer)||0)) await updRec('garage',S.car.id,{odometer:v,odoUpdatedAt:today()});
@@ -230,7 +247,7 @@ const scrollMem={};
 function renderNav(instant){
   const nav=$('#nav');
   if(!nav.querySelector('button')){
-    nav.innerHTML='<i class="nav-ind instant" id="navInd"></i>'+NAV.map(([k,l,i])=>`<button data-nav="${k}">${I(i)}<span>${l}</span></button>`).join('');
+    nav.innerHTML='<i class="nav-ind instant" id="navInd"></i>'+NAV.map(([k,l,i])=>`<button data-nav="${k}">${I(i)}<span data-t="nav">${l}</span></button>`).join('');
     instant=true;
   }
   try{document.body.dataset.view=view;}catch(e){}
