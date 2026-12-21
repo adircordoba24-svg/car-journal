@@ -145,7 +145,7 @@ function vHome(){
   <section class="kpis">
     <div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}<small>ממוצע</small></div>
       <div class="d">${eff?`אחרון ${nf1.format(eff.last)}${effDelta!==null?` (${effDelta>=0?'+':''}${nf1.format(effDelta)})`:''}`:'נדרשים שני מילויים מלאים'}</div>${eff?spark(eff.series.slice(-10).map(x=>x.kmpl)):''}</div>
-    <div class="card kpi"><div class="eyebrow">הוצאות החודש</div><div class="v">${ils(mSpend)}</div><div class="d">${pd(thisM+'-15').toLocaleDateString('he-IL',{month:'long',year:'numeric'})}</div>${spark(lastMonths(6).map(m=>sp.filter(r=>monthKey(r.date)===m).reduce((s,r)=>s+r.amount,0)))}</div>
+    <div class="card kpi"><div class="eyebrow">הוצאות החודש</div><div class="v">${ils(mSpend)}</div><div class="d">${pd(thisM+'-15').toLocaleDateString(LOC,{month:'long',year:'numeric'})}</div>${spark(lastMonths(6).map(m=>sp.filter(r=>monthKey(r.date)===m).reduce((s,r)=>s+r.amount,0)))}</div>
     <div class="card kpi"><div class="eyebrow">עלות לק״מ</div><div class="v">${cpk?'₪'+nf2.format(cpk):'—'}</div><div class="d">${cpk?`${ils(yTotal)} על ${km(kmYear)} ק״מ בשנה האחרונה`:'יחושב אחרי כמה רישומים'}</div></div>
     <div class="card kpi"><div class="eyebrow">טסט שנתי</div><div class="v">${docs&&docs.st.daysLeft!==null?(docs.st.daysLeft<0?'עבר':docs.st.daysLeft):'—'}${docs&&docs.st.daysLeft>=0?'<small>ימים</small>':''}</div><div class="d">${docs?`עד ${fmtD(docs.st.dueDate)}`:'הוסף תזכורת טסט'}</div></div>
   </section>

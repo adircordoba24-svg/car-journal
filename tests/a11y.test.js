@@ -6,6 +6,8 @@ const path = require("path");
 const AXE = require.resolve("axe-core/axe.min.js");
 const APP = "file://" + path.resolve(__dirname, "app.html");
 const ROOT = "file://" + path.resolve(__dirname, "..");
+// CJ_LANG=en or es: the app screens in that language (the legal pages are Hebrew only)
+const LANG = process.env.CJ_LANG || "";
 const PAGES = [
   ["home", APP + "#q", async () => {}],
   ["fuel", APP + "#q", async (p) => p.click('[data-nav="fuel"]')],
@@ -26,7 +28,9 @@ const PAGES = [
   let bad = 0;
   for (const scheme of ["dark", "light"]) for (const [name, url, act] of PAGES) {
     const ctx = await browser.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1, colorScheme: scheme, reducedMotion: "reduce" });
+    if (LANG && !url.startsWith(APP)) { await ctx.close(); continue; }
     const p = await ctx.newPage();
+    if (LANG) await p.addInitScript(`try{localStorage.setItem("cj-lang","${LANG}")}catch(e){}`);
     await p.goto(url); await p.waitForTimeout(url.startsWith(APP) ? 4300 : 300);
     await p.evaluate(() => { const s = document.getElementById("splash"); if (s) s.remove(); });
     try { await act(p); } catch (e) { console.log(`  ✗ ${name} (${scheme}): could not open`); bad++; await ctx.close(); continue; }

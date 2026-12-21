@@ -12,11 +12,13 @@ def rewrite(html):
     return html
 
 app = rewrite((root / "index.html").read_text())
+# the test browser runs in English; the app's own language is Hebrew unless a test picks another (CJ_LANG)
+app = app.replace('<script src="../i18n/core.js', '<script>try{if(!localStorage.getItem("cj-lang"))localStorage.setItem("cj-lang","he")}catch(e){}</script>\n<script src="../i18n/core.js', 1)
 app = app.replace('navigator.serviceWorker.register("../sw.js")', 'void 0')
 (tests / "app.html").write_text(app)
 (tests / "admin.html").write_text(rewrite((root / "admin.html").read_text()))
 # scripts the app loads later (pdf.js, Excel) are fetched relative to the page
-for d in ("vendor", "icons"):
+for d in ("vendor", "icons", "i18n"):
     link = tests / d
     if not link.exists():
         link.symlink_to("../" + d)

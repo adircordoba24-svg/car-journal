@@ -1,4 +1,9 @@
-try{document.documentElement.dir="rtl";document.documentElement.lang="he";}catch(e){}
+try{if(!window.cjLang){document.documentElement.dir="rtl";document.documentElement.lang="he";}}catch(e){}
+/* the language layer (i18n/core.js) sets the language; dates follow it, numbers stay in the Israeli format */
+const LANG=window.cjLang||'he',LOC=window.cjLocale||'he-IL',RTL=LANG==='he';
+// the word typed to confirm a delete, in the user's language (the translation of מחק)
+const DEL_WORD=window.cjT?window.cjT('מחק'):'מחק';
+const isDelWord=v=>{v=String(v||'').trim();return v==='מחק'||v.toLowerCase()===DEL_WORD.toLowerCase();};
 /* ---------- icons ---------- */
 const P={
  search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
@@ -61,9 +66,9 @@ const nf2=new Intl.NumberFormat('he-IL',{maximumFractionDigits:2,minimumFraction
 const ils=v=>'₪'+nf0.format(Math.round(+v||0));
 const ils2=v=>'₪'+nf2.format(+v||0);
 const km=v=>nf0.format(Math.round(+v||0));
-const fmtD=s=>s?pd(s).toLocaleDateString('he-IL',{day:'numeric',month:'short',year:'2-digit'}):'—';
+const fmtD=s=>s?pd(s).toLocaleDateString(LOC,{day:'numeric',month:'short',year:'2-digit'}):'—';
 const monthKey=s=>s.slice(0,7);
-const monthName=k=>pd(k+'-15').toLocaleDateString('he-IL',{month:'short'});
+const monthName=k=>pd(k+'-15').toLocaleDateString(LOC,{month:'short'});
 // numbers from forms and from the AI: accepts 291.62, "₪291.62", "291,62", "1,092.50", "14,739"
 const n=v=>{if(typeof v==='number')return isFinite(v)?v:null;if(v==null)return null;let s=String(v).replace(/[^\d.,\-]/g,'');if(!s||s==='-')return null;
   if(s.includes(',')&&s.includes('.'))s=s.replace(/,/g,'');else if(s.includes(','))s=/,\d{1,2}$/.test(s)?s.replace(',','.'):s.replace(/,/g,'');
@@ -235,7 +240,7 @@ const scrollMem={};
 function renderNav(instant){
   const nav=$('#nav');
   if(!nav.querySelector('button')){
-    nav.innerHTML='<i class="nav-ind instant" id="navInd"></i>'+NAV.map(([k,l,i])=>`<button data-nav="${k}">${I(i)}<span>${l}</span></button>`).join('');
+    nav.innerHTML='<i class="nav-ind instant" id="navInd"></i>'+NAV.map(([k,l,i])=>`<button data-nav="${k}">${I(i)}<span data-t="nav">${l}</span></button>`).join('');
     instant=true;
   }
   try{document.body.dataset.view=view;}catch(e){}

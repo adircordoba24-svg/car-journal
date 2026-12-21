@@ -84,7 +84,7 @@ function voiceSheet(opts){
 
     function recordBrowser(){
       let rec;try{rec=new SpeechRec();}catch(e){keyboard();return;}
-      rec.lang='he-IL';rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
+      rec.lang=LOC==='en-GB'?'en-US':LOC;rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
       const base=ta.value.trim();let heard='',silence=0,cancelled=false;
       const startT=setTimeout(()=>{if(!heard)try{rec.stop();}catch(e){}},8000);
       stopNow=(cancel)=>{cancelled=!!cancel;stopNow=null;clearTimeout(silence);clearTimeout(startT);try{rec.stop();}catch(e){}};

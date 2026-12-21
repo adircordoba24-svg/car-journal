@@ -20,3 +20,4 @@ node_modules/
 tests/vendor
 tests/shots/
 tests/icons
+tests/i18n

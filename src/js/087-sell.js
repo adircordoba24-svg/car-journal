@@ -21,16 +21,18 @@ function serviceScore(){
 function valuate(c,g,o){
   // o: {newPrice (₪, manual if no official price), hands, prevTypes[]}
   const yr=n(c.year);const age=yr?Math.max(0,(Date.now()-new Date(yr,6,1))/(365.25*864e5)):null; // a model year counts from mid-year
-  const base=n(o.newPrice)||n(g&&g.newPrice);if(!base||age===null)return null;
+  const levi=n(o.levi);
+  const base=levi||n(o.newPrice)||n(g&&g.newPrice);if(!base||(age===null&&!levi))return null;
   // depreciation in Israel: about 15% in the first year, then about 9% a year, slowing to 7% after six years, never under 12%
-  let v=base*(age<=1?1-0.15*age:0.85*Math.pow(0.91,Math.min(age,6)-1)*Math.pow(0.93,Math.max(0,age-6)));
-  v=Math.max(v,base*0.12);
+  // with a Levi Yitzhak price the market already counts age, mileage, owners and ownership type
+  let v=levi?levi:base*(age<=1?1-0.15*age:0.85*Math.pow(0.91,Math.min(age,6)-1)*Math.pow(0.93,Math.max(0,age-6)));
+  if(!levi)v=Math.max(v,base*0.12);
   const f=[];const add=(label,pct)=>{if(Math.abs(pct)<0.001)return;f.push({label,pct});};
   const kmNow=odo(),expKm=Math.max(1,age)*15000,diff=(kmNow-expKm)/10000;
-  if(kmNow&&age>=0.5)add(diff>0?`קילומטראז׳ גבוה מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`:`קילומטראז׳ נמוך מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`,diff>0?-Math.min(0.2,diff*0.02):Math.min(0.08,-diff*0.015));
-  const hands=n(o.hands)||1;if(hands>1)add(`${hands} ידיים`,-Math.min(0.12,(hands-1)*0.03));
+  if(!levi&&kmNow&&age>=0.5)add(diff>0?`קילומטראז׳ גבוה מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`:`קילומטראז׳ נמוך מהממוצע (${km(kmNow)} מול כ־${km(expKm)})`,diff>0?-Math.min(0.2,diff*0.02):Math.min(0.08,-diff*0.015));
+  const hands=n(o.hands)||1;if(!levi&&hands>1)add(`${hands} ידיים`,-Math.min(0.12,(hands-1)*0.03));
   const types=o.prevTypes||[];
-  if(types.includes('rental'))add('היה רכב השכרה',-0.1);else if(types.includes('leasing'))add('היה רכב ליסינג',-0.07);else if(types.includes('company'))add('היה רכב חברה',-0.04);
+  if(levi){}else if(types.includes('rental'))add('היה רכב השכרה',-0.1);else if(types.includes('leasing'))add('היה רכב ליסינג',-0.07);else if(types.includes('company'))add('היה רכב חברה',-0.04);
   const acc=Array.isArray(c.accidents)?c.accidents:[];
   const nc=acc.filter(a=>a.severity==='cosmetic').length,ncl=acc.filter(a=>a.severity==='claim').length,ns=acc.filter(a=>a.severity==='structural').length;
   if(ns)add('נזק לשלדה',-0.18);
@@ -39,33 +41,35 @@ function valuate(c,g,o){
   const sv=serviceScore();if(sv.ok)add(`היסטוריית טיפולים מלאה ומתועדת (${sv.count} טיפולים)`,0.03);
   const rc=(Array.isArray(c.recalls)?c.recalls:[]).filter(r=>r.exact).length;if(rc)add('ריקול פתוח (מתקנים בחינם אצל היבואן לפני המכירה)',-0.01);
   const mult=f.reduce((m,x)=>m*(1+x.pct),1);v*=mult;
-  const spread=n(o.newPrice)&&!(g&&g.newPrice)?0.09:0.06;
+  const spread=levi?0.04:n(o.newPrice)&&!(g&&g.newPrice)?0.09:0.06;
   const r500=x=>Math.round(x/500)*500;
-  return {base,age,value:r500(v),low:r500(v*(1-spread)),high:r500(v*(1+spread)),ask:r500(v*(1+spread)*1.03),factors:f,manualBase:!(g&&g.newPrice)};
+  return {base,age,value:r500(v),low:r500(v*(1-spread)),high:r500(v*(1+spread)),ask:r500(v*(1+spread)*1.03),factors:f,manualBase:!(g&&g.newPrice),levi:!!levi};
 }
 function valuationSheet(){
   const c=S.car;if(!c||c.example||c.temp){toast('אין עדיין רכב להערכה');return;}
   let g=c.valueGov||null,ai=c.valueAI&&daysBetween(c.valueAI.at,today())<=30?c.valueAI:null;
   const owners=()=>(g&&Array.isArray(g.owners)?g.owners:[]).filter(o=>OWN_TYPE(o.type)!=='dealer');
-  const st={newPrice:n(c.newPrice)||'',hands:n(c.hands)||''};
+  const st={newPrice:n(c.newPrice)||'',hands:n(c.hands)||'',levi:c.levi&&daysBetween(c.levi.at,today())<=60?n(c.levi.price)||'':''};
   const draw=root=>{
     const own=owners(),types=[...new Set(own.slice(0,-1).map(o=>OWN_TYPE(o.type)).filter(Boolean))];
     const hands=n(st.hands)||own.length||1;
-    const v=valuate(c,g,{newPrice:st.newPrice,hands,prevTypes:types});
+    const v=valuate(c,g,{newPrice:st.newPrice,hands,prevTypes:types,levi:st.levi});
     const box=root.querySelector('#valOut');
     if(!v){box.innerHTML=`<div class="banner" style="margin:0"><span>${n(c.year)?'לא מצאתי במאגר הממשלתי את מחיר הרכב כשהיה חדש. כתוב אותו למטה (מופיע בדרך כלל במחירון היבואן או בחוזה הקנייה), ואחשב.':'חסרה שנת הייצור של הרכב. אפשר להוסיף אותה בעריכת פרטי הרכב.'}</span></div>`;return;}
     box.innerHTML=`<div class="val-prices"><div><span>מינימום</span><b>${ils(v.low)}</b></div><div class="main"><span>שווי משוער</span><b>${ils(v.value)}</b></div><div><span>מחיר לבקש</span><b>${ils(v.ask)}</b></div></div>
       <p class="small muted" style="margin:8px 0 0">כדאי לפרסם ב<b>${ils(v.ask)}</b>, להשאיר מקום למשא ומתן, ולא לרדת מתחת ל־${ils(v.low)}.</p>
       ${ai?`<div class="est-ai" style="margin-top:12px"><div class="eyebrow">${I('spark')} חוות דעת הסוכן · ${fmtD(ai.at)}</div><div class="num" style="font-size:18px;margin:4px 0">${ils(ai.low)}–${ils(ai.high)}</div>${ai.note?`<p class="small" style="margin:0">${esc(ai.note)}</p>`:''}</div>`:''}
       <div class="eyebrow" style="margin:14px 0 4px">איך חישבתי</div>
-      <div class="val-f"><div class="row"><span>מחיר כשהיה חדש${v.manualBase?' (לפי מה שכתבת)':' (מחירון היבואן, משרד התחבורה)'}</span><span class="p">${ils(v.base)}</span></div>
-        <div class="row"><span>ירידת ערך לפי גיל (${nf1.format(v.age)} שנים)</span><span class="p down" dir="ltr">${Math.round((v.value/ (v.factors.reduce((m,x)=>m*(1+x.pct),1))/v.base-1)*100)}%</span></div>
+      <div class="val-f">${v.levi?`<div class="row"><span>מחירון לוי יצחק (לפי הדגם והקילומטראז׳)</span><span class="p">${ils(v.base)}</span></div>`:`<div class="row"><span>מחיר כשהיה חדש${v.manualBase?' (לפי מה שכתבת)':' (מחירון היבואן, משרד התחבורה)'}</span><span class="p">${ils(v.base)}</span></div>
+        <div class="row"><span>ירידת ערך לפי גיל (${nf1.format(v.age)} שנים)</span><span class="p down" dir="ltr">${Math.round((v.value/ (v.factors.reduce((m,x)=>m*(1+x.pct),1))/v.base-1)*100)}%</span></div>`}
         ${v.factors.map(x=>`<div class="row"><span>${esc(x.label)}</span><span class="p ${x.pct>0?'up':'down'}" dir="ltr">${x.pct>0?'+':''}${Math.round(x.pct*100)}%</span></div>`).join('')}</div>`;
   };
   const acc=Array.isArray(c.accidents)?c.accidents:[];
   openModal(`כמה שווה ה${carName(c)}?`,`<div class="stack" style="gap:14px">
     <p class="small muted" style="margin:0">הערכה לפי מחיר הדגם כשהיה חדש, הגיל, הקילומטראז׳, מספר הידיים וסוג הבעלות, תאונות, והטיפולים שמתועדים ביומן.</p>
     <div id="valOut" role="status"><div class="small muted">${PUMP}בודק במאגר משרד התחבורה…</div></div>
+    <div class="field"><label for="vLevi">מחיר לוי יצחק (₪)</label><input type="number" id="vLevi" inputmode="numeric" value="${esc(st.levi)}" placeholder="לא חובה">
+      <div class="small muted" style="margin-top:4px">הכי מדויק: בודקים באפליקציה או באתר של לוי יצחק לפי הדגם והקילומטראז׳, ומקלידים כאן. אני מוסיף את השקלול של תאונות והיסטוריית הטיפולים.</div></div>
     <details class="im-map"><summary>פרטים שמשפיעים על המחיר</summary><div class="fgrid" style="margin-top:10px">
       <div class="field"><label for="vNP">מחיר כשהיה חדש (₪)</label><input type="number" id="vNP" inputmode="numeric" value="${esc(st.newPrice)}" placeholder="${g&&g.newPrice?esc(String(g.newPrice)):'לפי מחירון היבואן'}"></div>
       <div class="field"><label for="vH">מספר ידיים</label><input type="number" id="vH" inputmode="numeric" min="1" max="12" value="${esc(st.hands)}" placeholder="לפי משרד התחבורה"></div>
@@ -76,7 +80,8 @@ function valuationSheet(){
     <div class="formacts">${sample?`<button class="btn" id="vAi">${I('spark')}חוות דעת מהסוכן</button>`:''}<button class="btn primary" data-act="transfer">${I('send')}מכרתי: העברת ההיסטוריה</button><button class="btn ghost" data-act="close">סגירה</button></div>
     <p class="small muted" style="margin:0">הערכה בלבד, לא שומה ולא מחירון רשמי. כדאי להשוות ל<a href="https://carlistprice.mot.gov.il/" target="_blank" rel="noopener">מחירון של משרד התחבורה</a> (לפי עסקאות אמיתיות) ולמודעות של רכבים דומים. לפני קנייה, הקונה צריך לבדוק את הרכב במכון בדיקה.</p></div>`,root=>{
     const showOwn=()=>{const own=owners();root.querySelector('#vOwn').innerHTML=own.length?`לפי משרד התחבורה: ${own.length} ידיים (${own.map(o=>esc(OWN_NAME[OWN_TYPE(o.type)]||o.type||'')).filter(Boolean).join(', ')}).`:'משרד התחבורה לא החזיר היסטוריית בעלויות. אפשר לכתוב את מספר הידיים.';};
-    const np=root.querySelector('#vNP'),vh=root.querySelector('#vH');
+    const np=root.querySelector('#vNP'),vh=root.querySelector('#vH'),lv=root.querySelector('#vLevi');
+    lv.oninput=()=>{st.levi=n(lv.value)||'';draw(root);};lv.onchange=()=>updRec('garage',c.id,{levi:n(lv.value)?{price:n(lv.value),at:today(),km:Math.round(odo())}:null}).catch(()=>{});
     np.oninput=()=>{st.newPrice=n(np.value)||'';draw(root);};vh.oninput=()=>{st.hands=n(vh.value)||'';draw(root);};
     np.onchange=()=>updRec('garage',c.id,{newPrice:n(np.value)||null}).catch(()=>{});vh.onchange=()=>updRec('garage',c.id,{hands:n(vh.value)||null}).catch(()=>{});
     root.querySelector('#vAcc').onclick=()=>accidentsSheet();

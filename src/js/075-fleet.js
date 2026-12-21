@@ -45,7 +45,7 @@ function vFleet(){
   const shown=fleetAll?items:items.slice(0,6);
   const th=(k,l)=>`<th><button type="button" class="fl-sort ${fleetSort===k?'on':''}" data-act="flSort" data-id="${k}">${l}</button></th>`;
   const maxY=Math.max(1,...st.map(s=>s.year));
-  const mName=pd(t.slice(0,7)+'-15').toLocaleDateString('he-IL',{month:'long'});
+  const mName=pd(t.slice(0,7)+'-15').toLocaleDateString(LOC,{month:'long'});
   return `${fleetToggle()}
   <section class="kpis fl-kpis">
     <div class="card kpi"><div class="eyebrow">רכבים בצי</div><div class="v">${st.length}<small>מתוך ${MAX_CARS}</small></div><div class="d">${km(st.reduce((a,s)=>a+s.odo,0))} ק״מ ביחד</div></div>

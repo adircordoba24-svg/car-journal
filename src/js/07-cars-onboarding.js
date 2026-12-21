@@ -35,7 +35,7 @@ function deleteCarSheet(){
     <div class="field"><label for="cdTxt">כדי לאשר, הקלד <b>מחק</b></label><input type="text" id="cdTxt" autocomplete="off"></div>
     <div class="formacts"><button class="btn primary" id="cdYes" style="background:var(--crit);border-color:var(--crit)">${I('trash')}מחיקה</button><button class="btn ghost" data-act="close">ביטול</button></div>`,root=>{
     root.querySelector('#cdYes').onclick=async e=>{
-      if(root.querySelector('#cdTxt').value.trim()!=='מחק'){toast('צריך להקליד מחק');shake(root.querySelector('#cdTxt').closest('.field'));return;}
+      if(!isDelWord(root.querySelector('#cdTxt').value)){toast('צריך להקליד מחק');shake(root.querySelector('#cdTxt').closest('.field'));return;}
       busy(e.currentTarget,true,'מוחק…');
       try{
         for(const [k,r] of recs){await delRec(k,r.id);for(const f of [r.receipt,...(r.files||[])])if(f&&f.id&&assets&&assets.delete)await Promise.resolve(assets.delete(f.id)).catch(()=>{});}
@@ -98,7 +98,7 @@ function onboarding(step,st){
     nx.onclick=()=>cur<slides.length-1?goTo(cur+1):onboarding(2,st);
     el.querySelector('#onbSkipI').onclick=()=>onboarding(2,st);
     el.querySelector('#onbLater').onclick=()=>close(true);
-    el.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'&&cur<slides.length-1)goTo(cur+1);if(e.key==='ArrowRight'&&cur>0)goTo(cur-1);});
+    el.addEventListener('keydown',e=>{const fwd=RTL?'ArrowLeft':'ArrowRight',back=RTL?'ArrowRight':'ArrowLeft';if(e.key===fwd&&cur<slides.length-1)goTo(cur+1);if(e.key===back&&cur>0)goTo(cur-1);});
     return;
   }
   if(step===2){
@@ -111,7 +111,7 @@ function onboarding(step,st){
         <div class="field"><label for="oMk">יצרן *</label><input type="text" id="oMk" value="${esc(st.make||'')}" placeholder="טויוטה, קיה, שברולט…" autocomplete="off"></div>
         <div class="field"><label for="oMd">דגם *</label><input type="text" id="oMd" value="${esc(st.model||'')}" placeholder="קורולה, פיקנטו…" autocomplete="off"></div>
         <div class="field"><label for="oY">שנת ייצור</label><input type="number" id="oY" inputmode="numeric" value="${esc(st.year||'')}"></div>
-        <div class="field"><label for="oF">סוג דלק</label><select id="oF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option ${st.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
+        <div class="field"><label for="oF">סוג דלק</label><select id="oF">${['95','98','סולר','היברידי','פלאג־אין','חשמלי'].map(x=>`<option value="${x}" ${st.fuelType===x?'selected':''}>${x}</option>`).join('')}</select></div>
         <div class="field"><label for="oO">קילומטראז׳ נוכחי *</label><input type="number" id="oO" inputmode="numeric" value="${esc(st.odometer||'')}"></div>
         <div class="err full" id="onbErr" role="alert" style="color:var(--crit);font-size:14px;min-height:1.2em"></div>
         <div class="onb-acts full"><button class="btn primary block" type="submit">המשך</button><button class="onb-skip" type="button" id="onbBack">חזרה</button></div>

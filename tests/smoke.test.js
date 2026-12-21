@@ -329,6 +329,31 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   ok(/בעלים קודמים/.test(await p.textContent("#view")), "previous owner's services are marked");
   await p.context().close();
 
+  console.log("languages");
+  p = await page("#q");
+  ok((await p.evaluate(() => [document.documentElement.dir, document.documentElement.lang].join())) === "rtl,he", "Hebrew by default, right to left");
+  await p.context().close();
+  p = await page("#q", { init: 'try{localStorage.setItem("cj-lang","en")}catch(e){}' });
+  ok((await p.evaluate(() => [document.documentElement.dir, document.documentElement.lang].join())) === "ltr,en", "English reads left to right");
+  ok((await p.textContent('[data-nav="home"] span')) === "Home" && /Next service|Upcoming service/.test(await p.textContent("#view")), "English texts on the home screen");
+  ok(!(await overflow(p)), "English: nothing sticks out sideways");
+  await p.click('[data-nav="agents"]'); await p.waitForTimeout(300);
+  await p.fill("#chatIn", "How much did I spend this month?"); await p.press("#chatIn", "Enter");
+  ok(await until(p, () => /English/.test(window.__lastSystem || "")), "the agent is told to answer in English");
+  await p.close(); p = await (await browser.contexts().slice(-1)[0]).newPage(); await p.goto(APP + "#q"); await p.waitForTimeout(4300);
+  await p.click("#acctBtn"); await p.waitForTimeout(400);
+  ok(await p.isVisible("#acLang"), "language picker in My account");
+  await Promise.all([p.waitForNavigation(), p.selectOption("#acLang", "es")]); await p.waitForTimeout(4300);
+  ok((await p.evaluate(() => document.documentElement.lang)) === "es" && (await p.textContent('[data-nav="home"] span')) === "Inicio", "switching to Spanish");
+  await p.evaluate(() => localStorage.setItem("cj-lang", "he")); await p.reload(); await p.waitForTimeout(4300);
+  ok((await p.evaluate(() => document.documentElement.dir)) === "rtl" && (await p.textContent('[data-nav="home"] span')) === "בית", "back to Hebrew");
+  await p.context().close();
+  p = await page("", { init: 'try{localStorage.setItem("cj-lang","en")}catch(e){}' });
+  ok(/Sign in/.test(await p.textContent(".cj-login")) && (await p.isVisible("#cjLang")), "login screen in English, with a language picker");
+  await p.fill("#cjEmail", "me@example.com"); await p.fill("#cjPass", "wrong"); await p.click("#cjGo"); await p.waitForTimeout(300);
+  ok(/incorrect/.test(await p.textContent("#cjErr")), "login errors in English");
+  await p.context().close();
+
   console.log("legal pages");
   for (const f of ["accessibility.html", "privacy.html", "terms.html"]) {
     p = await page("", { url: "file://" + path.resolve(__dirname, "../" + f), wait: 200 });
