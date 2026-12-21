@@ -53,7 +53,7 @@ function vFleet(){
     <div class="card kpi"><div class="eyebrow">עלות הצי ב${esc(mName)}</div><div class="v">${ils(mTotal)}</div><div class="d">${ils(yTotal)} מתחילת השנה</div></div>
     <div class="card kpi" data-s="${in30?'soon':'ok'}"><div class="eyebrow">טסט וביטוח</div><div class="v">${in30}<small>ב־30 יום</small></div><div class="d">כולל מה שכבר פג</div></div>
   </section>
-  <section class="card fl-att"><div class="card-head"><h2>דורש טיפול</h2>${items.length>6?`<button class="link" data-act="flMore">${fleetAll?'פחות':'כל '+items.length}</button>`:''}</div>
+  <section class="card fl-att"><div class="card-head"><h2>דורש טיפול</h2>${items.length>6?`<button class="link" data-act="flMore">${fleetAll?'פחות':`הכול (${items.length})`}</button>`:''}</div>
     <div class="rlist">${shown.map(({s,x})=>`<button type="button" class="fl-item" data-act="flCar" data-id="${esc(s.c.id)}" data-go="reminder" data-s="${x.st.status}">
       <span class="ricon">${I(iconFor(x.r.title,x.r.kind))}</span>
       <span class="fl-item-t"><b>${esc(carName(s.c))}</b><span>${esc(x.r.title)}${s.c.plate?` · <span class="fl-plate">${esc(s.c.plate)}</span>`:''}</span></span>

@@ -16,6 +16,22 @@ const esc = (s: string) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, 
 const fold = (line: string) => { const out: string[] = []; let s = line; while (new TextEncoder().encode(s).length > 72) { let i = 60; while (new TextEncoder().encode(s.slice(0, i)).length > 72) i--; out.push(s.slice(0, i)); s = " " + s.slice(i); } out.push(s); return out.join("\r\n"); };
 const ymd = (d: string) => d.replace(/-/g, "");
 
+/* language: the user's choice (docs person/prefs); reminder titles use the app's own dictionary */
+type Lang = "he" | "en" | "es";
+const TX: Record<Lang, Record<string, string>> = {
+  he: { app: "יומן הרכב", reminder: "תזכורת", car: "הרכב", byKm: "לפי ק״מ: מוערך לפי נסיעה של כ־{} ק״מ ביום", ticket: "דוח", cancelT: "מועד אחרון לבקשת ביטול: {}", cancelD: "אחרי המועד אפשר רק לשלם או לבקש להישפט", payT: "תשלום דוח: {}", payD: "אחרי המועד נוספים 50% פיגורים" },
+  en: { app: "Car Journal", reminder: "Reminder", car: "The car", byKm: "By km: estimated from driving about {} km a day", ticket: "Ticket", cancelT: "Last day to request cancellation: {}", cancelD: "After this date you can only pay or ask to go to court", payT: "Ticket payment: {}", payD: "After this date 50% late fees are added" },
+  es: { app: "Diario del coche", reminder: "Recordatorio", car: "El coche", byKm: "Por km: estimado con unos {} km al día", ticket: "Multa", cancelT: "Último día para solicitar la anulación: {}", cancelD: "Después solo se puede pagar o pedir ir a juicio", payT: "Pago de la multa: {}", payD: "Después se añade un 50% de recargo" },
+};
+let L: Lang = "he", D: Record<string, string> = {};
+const tx = (k: string, v?: string | number) => TX[L][k].replace("{}", String(v ?? ""));
+const tt = (s: string) => D[String(s || "").trim()] || s;
+async function loadLang(uid: string) {
+  const r = await rest(`docs?user_id=eq.${uid}&collection=eq.person&id=eq.prefs&select=data`).catch(() => []);
+  const l = r && r[0] && r[0].data && r[0].data.lang; L = l === "en" || l === "es" ? l : "he"; D = {};
+  if (L !== "he") { try { const t = await (await fetch(APP + `i18n/${L}.js`)).text(); D = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); } catch { D = {}; } }
+}
+
 function carDue(car: any, recs: any) {
   let odo = num(car.odometer) || 0;
   const pts = [...recs.fuel, ...recs.service].filter((r: any) => num(r.odo) && r.date).sort((a: any, b: any) => (a.date < b.date ? -1 : 1));
@@ -29,7 +45,7 @@ function carDue(car: any, recs: any) {
     if (num(r.intervalDays) && r.lastDate) c.push(addDays(r.lastDate, num(r.intervalDays)!));
     if (num(r.intervalKm)) { const left = (num(r.lastKm) || 0) + num(r.intervalKm)! - odo; c.push(addDays(t, Math.max(-3650, left / kpd))); }
     const due = c.sort()[0]; if (!due) continue;
-    out.push({ id: r.id, date: due < t ? t : due, title: r.title || "תזכורת", note: num(r.intervalKm) ? `לפי ק״מ: מוערך לפי נסיעה של כ־${Math.round(kpd)} ק״מ ביום` : "" });
+    out.push({ id: r.id, date: due < t ? t : due, title: r.title ? tt(r.title) : tx("reminder"), note: num(r.intervalKm) ? tx("byKm", Math.round(kpd)) : "" });
   }
   return out;
 }
@@ -39,6 +55,7 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f]{20,64}$/.test(t)) return new Response("not found", { status: 404 });
   const row = (await rest(`cal_tokens?token=eq.${t}&select=user_id`))[0];
   if (!row) return new Response("not found", { status: 404 });
+  await loadLang(row.user_id);
   const docs = await rest(`docs?user_id=eq.${row.user_id}&collection=in.(garage,fuel,service,reminder,ticket)&select=collection,id,data`);
   const of = (c: string) => docs.filter((d: any) => d.collection === c).map((d: any) => ({ id: d.id, ...d.data }));
   const cars = of("garage").filter((c: any) => !c.example);
@@ -46,21 +63,21 @@ Deno.serve(async (req) => {
   const multi = cars.length > 1;
   for (const c of cars) {
     const mine = (col: string) => of(col).filter((r: any) => (r.carId || "car") === c.id);
-    const name = c.nickname || [c.make, c.model].filter(Boolean).join(" ") || "הרכב";
+    const name = c.nickname || [c.make, c.model].filter(Boolean).join(" ") || tx("car");
     for (const e of carDue(c, { fuel: mine("fuel"), service: mine("service"), reminder: mine("reminder") }))
-      events.push({ uid: `rem-${e.id}`, date: e.date, title: `${e.title}${multi ? " · " + name : ""}`, desc: [`יומן הרכב · ${name}`, e.note].filter(Boolean).join("\n") });
+      events.push({ uid: `rem-${e.id}`, date: e.date, title: `${e.title}${multi ? " · " + name : ""}`, desc: [`${tx("app")} · ${name}`, e.note].filter(Boolean).join("\n") });
   }
   // shared deadlines: driver license, refresher course
   for (const r of of("reminder").filter((r: any) => r.carId === "*" && !String(r.docKey || "").startsWith("tk:")))
-    if (r.lastDate && num(r.intervalDays)) events.push({ uid: `rem-${r.id}`, date: addDays(r.lastDate, num(r.intervalDays)!), title: r.title || "תזכורת", desc: "יומן הרכב" });
+    if (r.lastDate && num(r.intervalDays)) events.push({ uid: `rem-${r.id}`, date: addDays(r.lastDate, num(r.intervalDays)!), title: r.title ? tt(r.title) : tx("reminder"), desc: tx("app") });
   // tickets: last day to ask for cancellation, and to pay
   for (const k of of("ticket").filter((k: any) => (k.status || "open") === "open")) {
-    const base = k.serviceDate || k.offenseDate; const what = k.description || "דוח";
-    if (k.cancelBy || k.serviceDate) events.push({ uid: `tkc-${k.id}`, date: k.cancelBy || addDays(k.serviceDate, 30), title: `מועד אחרון לבקשת ביטול: ${what}`, desc: "יומן הרכב · אחרי המועד אפשר רק לשלם או לבקש להישפט" });
-    if (k.dueDate || base) events.push({ uid: `tkp-${k.id}`, date: k.dueDate || addDays(base, 90), title: `תשלום דוח: ${what}`, desc: "יומן הרכב · אחרי המועד נוספים 50% פיגורים" });
+    const base = k.serviceDate || k.offenseDate; const what = k.description ? tt(k.description) : tx("ticket");
+    if (k.cancelBy || k.serviceDate) events.push({ uid: `tkc-${k.id}`, date: k.cancelBy || addDays(k.serviceDate, 30), title: tx("cancelT", what), desc: `${tx("app")} · ${tx("cancelD")}` });
+    if (k.dueDate || base) events.push({ uid: `tkp-${k.id}`, date: k.dueDate || addDays(base, 90), title: tx("payT", what), desc: `${tx("app")} · ${tx("payD")}` });
   }
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Car Journal//HE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:יומן הרכב", "X-WR-TIMEZONE:Asia/Jerusalem", "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Car Journal//HE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${tx("app")}`, "X-WR-TIMEZONE:Asia/Jerusalem", "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"];
   for (const e of events) {
     lines.push("BEGIN:VEVENT", `UID:${e.uid}@car-journal`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd(e.date)}`, `DTEND;VALUE=DATE:${ymd(addDays(e.date, 1))}`,
       fold(`SUMMARY:${esc(e.title)}`), fold(`DESCRIPTION:${esc(e.desc)}`), `URL:${APP}`, "TRANSP:TRANSPARENT",

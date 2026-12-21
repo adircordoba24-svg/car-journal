@@ -337,6 +337,7 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   ok((await p.evaluate(() => [document.documentElement.dir, document.documentElement.lang].join())) === "ltr,en", "English reads left to right");
   ok((await p.textContent('[data-nav="home"] span')) === "Home" && /Next service|Upcoming service/.test(await p.textContent("#view")), "English texts on the home screen");
   ok(!(await overflow(p)), "English: nothing sticks out sideways");
+  ok(await until(p, () => __rows.some((r) => r.collection === "person" && r.id === "prefs" && r.data.lang === "en")), "the language is saved for notifications");
   await p.click('[data-nav="agents"]'); await p.waitForTimeout(300);
   await p.fill("#chatIn", "How much did I spend this month?"); await p.press("#chatIn", "Enter");
   ok(await until(p, () => /English/.test(window.__lastSystem || "")), "the agent is told to answer in English");

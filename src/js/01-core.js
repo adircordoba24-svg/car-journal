@@ -105,7 +105,7 @@ function applyCar(){
   if(!rent&&cars.length&&!cars.some(c=>c.id===CAR))CAR=cars[0].id;
   S.cars=cars;S.car=rent?Object.assign({},rent,{id:CAR,temp:true,odometer:n(rent.odometer)||n(rent.startOdo)||0}):(cars.find(c=>c.id===CAR)||null);
   for(const c of ['fuel','service','expense','reminder','paper'])S[c]=RAW[c].filter(r=>(r.carId||'car')===CAR||r.carId==='*');
-  S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;
+  S.ticket=RAW.ticket;S.person=RAW.person.find(x=>x.id==='me')||null;saveLang();
 }
 function switchCar(id){if(id===CAR)return;CAR=id;try{localStorage.setItem('cj-car',id);}catch(e){}chatLog.length=0;applyCar();render();toast('עברת ל'+carName(S.car));}
 function carName(c){c=c||{};return c.nickname||[c.make,c.model].filter(Boolean).join(' ')||'הרכב';}
@@ -212,6 +212,13 @@ const col=c=>db.collection(c);
 const tgt=(c,id)=>c==='garage'&&String(id).startsWith('rent:')?['rental',String(id).slice(5)]:[c,id];
 async function addRec(c,data){ if(!db) throw new Error('nodb'); return col(c).add(Object.assign({createdAt:Date.now()},c==='garage'||c==='rental'?{}:{carId:CAR},data)); }
 async function updRec(c,id,data){ const [k,i]=tgt(c,id); return col(k).doc(i).update(data); }
+// the server sends notifications in the language the user picked: keep it in person/prefs
+let langSaved=false;
+function saveLang(){
+  if(langSaved||!db||!S.ready.has('person'))return;langSaved=true;
+  const p=RAW.person.find(x=>x.id==='prefs');
+  if(!p||p.lang!==LANG)setTimeout(()=>setRec('person','prefs',Object.assign({},p?(({id,...o})=>o)(p):{},{lang:LANG})).catch(()=>{langSaved=false;}),0);
+}
 async function setRec(c,id,data){ const [k,i]=tgt(c,id); if(k==='rental'){const {id:_x,temp:_t,...rest}=data;data=rest;} return col(k).doc(i).set(data); }
 async function delRec(c,id){ const [k,i]=tgt(c,id); return col(k).doc(i).delete(); }
 async function bumpOdo(v){
