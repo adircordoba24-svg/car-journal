@@ -101,3 +101,5 @@ function lightSheet(){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="govInfo"],[data-act="light"]');if(!b)return;if(b.dataset.act==='light')lightSheet();else govSheet();});
 // check once in a while, in the background
 const _ar2=afterRender;afterRender=function(){_ar2();if(!govSync.done&&!govSync._t)govSync._t=setTimeout(()=>{govSync._t=null;if(S.ready.size<COLS.length||!S.cars.length)return;govSync.done=true;govSync().catch(()=>{});},2500);};
+// opened from a "new recall" notification: show the car's ministry data and recalls
+try{if(new URLSearchParams(location.search).get('recalls')){history.replaceState(null,'',location.pathname+location.hash);const t=setInterval(()=>{if(S.ready.size>=COLS.length&&S.car){clearInterval(t);if(window.cjSB&&!S.car.example)govSheet();}},300);setTimeout(()=>clearInterval(t),20000);}}catch(e){}

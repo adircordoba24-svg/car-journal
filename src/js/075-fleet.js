@@ -75,7 +75,7 @@ function vFleet(){
     <div class="fl-bars">${[...st].sort((a,b)=>b.year-a.year).slice(0,10).map(s=>`<button type="button" class="fl-bar" data-act="flCar" data-id="${esc(s.c.id)}" data-go="expense"><span class="fl-bar-l">${esc(carName(s.c))}</span><span class="fl-bar-t"><i style="width:${Math.max(2,Math.round(s.year/maxY*100))}%"></i></span><span class="fl-bar-v">${ils(s.year)}</span></button>`).join('')}</div>
     ${st.length>1&&yTotal>0?`<p class="small muted" style="margin:12px 0 0">ממוצע לרכב: ${ils(yTotal/st.length)} מתחילת השנה.</p>`:''}</section>
   <section class="fl-foot">
-    ${S.cars.length<MAX_CARS?`<button class="btn" data-act="flAdd">${I('plus')}הוספת רכב בצילום רישיון</button><button class="btn" data-act="flImport">${I('upload')}ייבוא רכבים מאקסל</button>`:`<p class="small muted">הצי מלא: ${S.cars.length} מתוך ${MAX_CARS} רכבים. כדי להוסיף עוד, פנה אלינו דרך המשוב.</p>`}
+    ${ownCars().length<MAX_CARS?`<button class="btn" data-act="flAdd">${I('plus')}הוספת רכב בצילום רישיון</button><button class="btn" data-act="flImport">${I('upload')}ייבוא רכבים מאקסל</button>`:`<p class="small muted">הצי מלא: ${S.cars.length} מתוך ${MAX_CARS} רכבים. כדי להוסיף עוד, פנה אלינו דרך המשוב.</p>`}
   </section>`;
 }
 function openFleetCar(id,goTo){
@@ -218,7 +218,7 @@ plate = מספר רישוי. test = תאריך תוקף רישיון הרכב / 
   return {row:typeof r.headerRow==='number'?r.headerRow:0,map};
 }
 function importSheet(){
-  if(S.cars.length>=MAX_CARS){toast(`החשבון כולל עד ${MAX_CARS} רכבים`);return;}
+  if(ownCars().length>=MAX_CARS){toast(`החשבון כולל עד ${MAX_CARS} רכבים`);return;}
   openModal('ייבוא רכבים מאקסל',`<div class="stack" style="gap:14px">
     <p class="small muted" style="margin:0">מעלים קובץ Excel או CSV עם רשימת הרכבים, שורה לכל רכב. היומן מזהה לבד את העמודות: מספר רישוי, יצרן, דגם, שנה, דלק, קילומטראז׳, טסט, ביטוח, טיפול אחרון ונהג.</p>
     <div class="drop" id="imBox"><input type="file" id="imF" accept=".xlsx,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><span id="imTxt">${I('upload')} בחירת קובץ Excel או CSV</span></div>
@@ -231,7 +231,7 @@ function importSheet(){
     const draw=()=>{
       if(!root.contains(out))return;
       const cars=rowsToCars(rows,hdr,map);const fresh=cars.filter(c=>c.status==='new');
-      const room=Math.max(0,MAX_CARS-S.cars.length);const take=fresh.slice(0,room);
+      const room=Math.max(0,MAX_CARS-ownCars().length);const take=fresh.slice(0,room);
       const head=hdr>=0?(rows[hdr]||[]):(rows[0]||[]).map(()=>'');
       const opts=k=>`<option value="-1">—</option>`+head.map((h,i)=>`<option value="${i}" ${map[k]===i?'selected':''}>${esc(String(h==null||h===''?'עמודה '+(i+1):h).slice(0,30))}</option>`).join('');
       const lab={new:'',exists:'כבר ביומן',dup:'כפול בקובץ',skip:'חסר יצרן'};

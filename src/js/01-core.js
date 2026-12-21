@@ -129,7 +129,7 @@ function kmPerDay(){
   return d>0?Math.max(5,(b.odo-a.odo)/d):40;
 }
 function fuelEff(){
-  const f=[...S.fuel].filter(r=>n(r.odo)).sort((a,b)=>a.odo-b.odo);
+  const f=[...S.fuel].filter(r=>n(r.odo)&&r.kind!=='charge').sort((a,b)=>a.odo-b.odo);
   const out=[];let last=null,acc=0;
   for(const r of f){
     if(!last){ if(r.full) {last=r;acc=0;} continue; }
@@ -281,8 +281,8 @@ function go(v){
 
 /* ---------- charts ---------- */
 function niceMax(v){if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));const m=v/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p;}
-function lineChart(pts,{h=200,fmt=v=>nf1.format(v),unit=''}={}){
-  if(pts.length<2) return `<div class="empty">הגרף יופיע אחרי עוד תדלוק מלא עם קילומטראז׳</div>`;
+function lineChart(pts,{h=200,fmt=v=>nf1.format(v),unit='',empty='הגרף יופיע אחרי עוד תדלוק מלא עם קילומטראז׳'}={}){
+  if(pts.length<2) return `<div class="empty">${empty}</div>`;
   const W=380,H=h,L=44,R=14,T=16,B=24;
   const ys=pts.map(p=>p.y);let lo=Math.min(...ys),hi=Math.max(...ys);
   const span=(hi-lo)||hi*.1||1;lo=Math.max(0,lo-span*.25);hi=hi+span*.25;

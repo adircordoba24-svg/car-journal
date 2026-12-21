@@ -273,7 +273,7 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   await p.context().close();
 
   console.log("buyer page");
-  p = await page("", { url: "file://" + path.resolve(__dirname, "../share.html"), wait: 200 });
+  p = await page("", { url: "file://" + path.resolve(__dirname, "../share.html"), wait: 200, init: 'try{if(!localStorage.getItem("cj-lang"))localStorage.setItem("cj-lang","he")}catch(e){}' });
   await p.route("**/rest/v1/rpc/share_get", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ snapshot: { createdAt: "2026-11-20", car: { name: "טויוטה קורולה", year: 2021, fuel: "95", plate: "12-345-67" }, odometer: 30400, kmpl: 18.1, since: "2025-06-10", services: [{ date: "2026-06-15", odo: 25000, title: "טיפול 25,000", garage: "מוסך לדוגמה", cost: null }], checks: [{ title: "בדיקת מפלס שמן", last: "2026-11-20", count: 3 }], recallsOpen: [], costs: null, test: "2027-03-01" }, expires_at: "2026-12-01T00:00:00Z" }) }));
   await p.goto("about:blank"); await p.goto("file://" + path.resolve(__dirname, "../share.html") + "#abcdefghijklmnopqrstuvwx"); await p.waitForTimeout(800);
   ok(/טויוטה קורולה/.test(await p.textContent("main")) && /טיפול 25,000/.test(await p.textContent("main")) && /12-345-67/.test(await p.textContent("main")), "buyer sees the car history");
@@ -329,6 +329,63 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   ok(/בעלים קודמים/.test(await p.textContent("#view")), "previous owner's services are marked");
   await p.context().close();
 
+  console.log("sharing a car, electric car, nudges, monthly email");
+  p = await page("#q");
+  await p.click("#carBtn"); await p.waitForTimeout(300); await p.click("[data-act=shareCar]"); await p.waitForTimeout(300);
+  await p.click("#shMake");
+  ok(await until(p, () => /#join=INVITETOKEN/.test((document.querySelector("#shUrl") || {}).value || "")), "the owner gets an invite link");
+  await p.context().close();
+  p = await page("#q", { init: 'try{sessionStorage.setItem("cj-join","JOINTOKEN1234567890ab")}catch(e){}' });
+  ok(await until(p, () => /dana@example.com/.test(document.querySelector("#mbody").innerText) && /מאזדה 3/.test(document.querySelector("#mbody").innerText)), "the invite shows who shares which car");
+  await p.click("#jnOk");
+  ok(await until(p, () => localStorage.getItem("cj-car") === "sh_cd34"), "the shared car opens after accepting");
+  ok(await until(p, () => /מאזדה/.test(document.querySelector("#subline").innerText)), "the shared car is shown");
+  await p.click("[data-act=fuelQuick]"); await p.waitForTimeout(300);
+  await p.fill("#qfOdo", "88300"); await p.evaluate(() => { document.querySelector("#qfMore").open = true; }); await p.fill("#qfT", "200"); await p.fill("#qfL", "28");
+  await p.click("#qfSave"); await p.waitForTimeout(1200);
+  ok(await p.evaluate(() => __rows.some((r) => r.collection === "fuel" && r.user_id === "u2" && r.data.carId === "car" && r.data.total === 200)), "a fill-up on the shared car is saved in the owner's account");
+  ok(await p.evaluate(() => __rows.some((r) => r.collection === "garage" && r.id === "car" && !r.user_id)), "your own car is not touched");
+  await p.click("#carBtn"); await p.waitForTimeout(300);
+  ok(/שיתף איתך/.test(await p.textContent("#mbody")) && !(await p.$("#carDel")), "the member can leave but not delete the car");
+  await p.click("[data-act=shareCar]"); await p.waitForTimeout(300); await p.click("#shOff"); await p.waitForTimeout(1200);
+  ok(await p.evaluate(() => !__rows.some((r) => r.user_id === "u2") && localStorage.getItem("cj-car") === "car"), "leaving the share removes the car");
+  await p.context().close();
+
+  p = await page("#q", { init: 'window.__ev=true' });
+  await p.evaluate(async () => { const r = __rows.find((x) => x.collection === "garage" && x.id === "car"); r.data.fuelType = "חשמלי"; await window.cjRefresh(); });
+  await p.waitForTimeout(500);
+  await p.click('[data-nav="fuel"]'); await p.waitForTimeout(400);
+  ok(/טעינה וצריכה/.test(await p.textContent("#view")), "an electric car shows the charging screen");
+  for (const [o, k, t] of [[31000, 40, 30], [31250, 38, 22]]) {
+    await p.click('#view [data-act=chargeForm]'); await p.waitForTimeout(300);
+    await p.fill("#chO", String(o)); await p.fill("#chK", String(k)); await p.fill("#chT", String(t));
+    await p.click("#chf button[type=submit]"); await p.waitForTimeout(800);
+  }
+  ok(await p.evaluate(() => __rows.filter((r) => r.collection === "fuel" && r.data.kind === "charge").length === 2), "charges are saved");
+  ok(/15[.,]2/.test(await p.textContent("#view")), "kWh per 100 km between charges", await p.evaluate(() => document.querySelector("#view .kpi .v").innerText));
+  await p.context().close();
+
+  p = await page("#q");
+  await p.evaluate(async () => {
+    const r = __rows.find((x) => x.collection === "garage" && x.id === "car"); r.data.odoUpdatedAt = "2026-01-01";
+    __rows = __rows.filter((x) => x.collection !== "fuel" && x.collection !== "service");
+    const d = (k) => { const x = new Date(); x.setDate(x.getDate() - k); return x.toISOString().slice(0, 10); };
+    [[60, 30000], [45, 30600], [30, 31200], [15, 31800], [1, 32250]].forEach(([k, o], i) => __rows.push({ id: "ef" + i, collection: "fuel", data: { date: d(k), odo: o, liters: 40, total: 300, full: true } }));
+    await window.cjRefresh();
+  });
+  await p.waitForTimeout(600);
+  ok(await until(p, () => /הצריכה ירדה/.test(document.querySelector("#view").innerText) && /לחץ אוויר/.test(document.querySelector("#view").innerText)), "a drop in km per liter suggests checking tire pressure");
+  await p.click("[data-act=effChecked]"); await p.waitForTimeout(600);
+  ok(!/הצריכה ירדה/.test(await p.textContent("#view")), "the nudge goes away after checking");
+  await p.evaluate(async () => { __rows = __rows.filter((x) => x.collection !== "fuel"); const r = __rows.find((x) => x.collection === "garage" && x.id === "car"); r.data.odoUpdatedAt = "2026-01-01"; await window.cjRefresh(); });
+  await p.waitForTimeout(500);
+  ok(/לא עודכן/.test(await p.textContent("#view")), "odometer not updated for 45 days");
+  await p.click("#acctBtn"); await p.waitForTimeout(400);
+  ok(/פעיל/.test(await p.textContent("#acMailState")), "monthly email is on by default");
+  await p.click("#acMail"); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => __rows.some((r) => r.collection === "person" && r.id === "prefs" && r.data.monthlyEmail === false)), "monthly email can be turned off");
+  await p.context().close();
+
   console.log("languages");
   p = await page("#q");
   ok((await p.evaluate(() => [document.documentElement.dir, document.documentElement.lang].join())) === "rtl,he", "Hebrew by default, right to left");
@@ -345,9 +402,9 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   await p.click("#acctBtn"); await p.waitForTimeout(400);
   ok(await p.isVisible("#acLang"), "language picker in My account");
   await Promise.all([p.waitForNavigation(), p.selectOption("#acLang", "es")]); await p.waitForTimeout(4300);
-  ok((await p.evaluate(() => document.documentElement.lang)) === "es" && (await p.textContent('[data-nav="home"] span')) === "Inicio", "switching to Spanish");
+  ok(await until(p, () => document.documentElement.lang === "es" && (document.querySelector('[data-nav="home"] span') || {}).textContent === "Inicio"), "switching to Spanish", await p.evaluate(() => [document.documentElement.lang, localStorage.getItem("cj-lang"), (document.querySelector('[data-nav="home"] span') || {}).textContent]));
   await p.evaluate(() => localStorage.setItem("cj-lang", "he")); await p.reload(); await p.waitForTimeout(4300);
-  ok((await p.evaluate(() => document.documentElement.dir)) === "rtl" && (await p.textContent('[data-nav="home"] span')) === "בית", "back to Hebrew");
+  ok(await until(p, () => document.documentElement.dir === "rtl" && (document.querySelector('[data-nav="home"] span') || {}).textContent === "בית"), "back to Hebrew");
   await p.context().close();
   p = await page("", { init: 'try{localStorage.setItem("cj-lang","en")}catch(e){}' });
   ok(/Sign in/.test(await p.textContent(".cj-login")) && (await p.isVisible("#cjLang")), "login screen in English, with a language picker");

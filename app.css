@@ -603,6 +603,7 @@ body[data-fleet="1"] .fab{display:none}
 .iconbtn.helpbtn{font:600 17px/1 var(--f-body);color:var(--accent)}
 .hlp-body{font-size:15px;line-height:1.65}
 .hlp-body p{margin:0 0 10px}
+.banner-acts{display:flex;gap:8px;flex-wrap:wrap}
 .hlp{margin:0 0 12px;padding-inline-start:20px;display:flex;flex-direction:column;gap:8px}
 .intro-tip{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 14px;margin-bottom:14px;border-radius:14px;border:1px solid var(--accent);background:var(--accent-soft);animation:tipIn .5s ease-out}
 .intro-tip>span{color:var(--accent)}.intro-tip p{margin:0;font-size:14px}
@@ -763,7 +764,7 @@ a.btn{text-decoration:none}
 .rent-kpis b.crit{color:var(--crit)}.rent-kpis b.warn{color:var(--warn)}
 @media (max-width:520px){.rent-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .rent-ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin-top:12px}
-.car-temp,.car-sell{padding-top:12px;border-top:1px solid var(--line-soft)}
+.car-temp,.car-sell,.car-share{padding-top:12px;border-top:1px solid var(--line-soft)}
 .car-temp .caropt{margin-bottom:8px}
 
 /* ---------- valuation and transfer ---------- */

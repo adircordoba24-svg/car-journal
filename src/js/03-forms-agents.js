@@ -192,7 +192,7 @@ function carForm(){
   });
 }
 function quickSheet(){
-  const items=[['fuelQuick','תדלוק','fuel'],['serviceForm','טיפול','wrench'],['expenseForm','הוצאה','receipt'],['checks','בדיקה שוטפת','oil'],['scan','סריקת קבלה','cam'],['voice','רישום בקול','mic'],['light','נורה בלוח','light'],['odo','מד אוץ','gauge']];
+  const items=[...(isEV(S.car)?[]:[['fuelQuick','תדלוק','fuel']]),...(hasPlug(S.car)?[['chargeForm','טעינה','battery']]:[]),['serviceForm','טיפול','wrench'],['expenseForm','הוצאה','receipt'],['checks','בדיקה שוטפת','oil'],['scan','סריקת קבלה','cam'],['voice','רישום בקול','mic'],['light','נורה בלוח','light'],['odo','מד אוץ','gauge']];
   openModal('רישום חדש',`<div class="qgrid">${items.map(([a,l,i])=>`<button class="qbtn" data-act="${a}" ${((a==='scan'||a==='light')&&(!sample||!imgOK))||(a==='voice'&&!sample)?'disabled':''}>${I(i)}${l}</button>`).join('')}</div>`);
 }
 function checksSheet(){

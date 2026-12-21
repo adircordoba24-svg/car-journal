@@ -183,11 +183,11 @@
     if (r.error || !r.data || !Array.isArray(r.data.items)) throw { code: "vault_unavailable", message: "vault_unavailable" };
     return r.data.items;
   }
-  async function encryptDoc(c, d) {
+  async function encryptDoc(c, d, owner) {
     var out = Object.assign({}, d), keys = [], items = [];
     fieldsOf(c).forEach(function (f) {
       var v = out[f];
-      if (typeof v === "string" && v !== "" && v.indexOf(ENC) !== 0) { keys.push(f); items.push({ f: c + "." + f, v: v }); }
+      if (typeof v === "string" && v !== "" && v.indexOf(ENC) !== 0) { keys.push(f); items.push(owner && owner !== uid ? { f: c + "." + f, v: v, u: owner } : { f: c + "." + f, v: v }); }
     });
     var res = await vault("enc", items);
     keys.forEach(function (f, i) { out[f] = res[i]; });
@@ -200,10 +200,10 @@
       fieldsOf(c).forEach(function (f) {
         var v = d[f];
         if (typeof v !== "string" || v === "") return;
-        if (v.indexOf(ENC) === 0) { refs.push([d, f]); items.push({ f: c + "." + f, v: v }); }
+        if (v.indexOf(ENC) === 0) { refs.push([d, f]); items.push(row.owner && row.owner !== uid ? { f: c + "." + f, v: v, u: row.owner } : { f: c + "." + f, v: v }); }
         else plain = true;
       });
-      if (plain) legacy.push(row);
+      if (plain && !(row.owner && row.owner !== uid)) legacy.push(row);
     });
     var res = await vault("dec", items);
     refs.forEach(function (ref, i) { ref[0][ref[1]] = res[i]; });
@@ -238,7 +238,7 @@
         var op = q[0];
         try {
           if (op.op === "set") await upsert(op.c, op.id, op.d);
-          else { var r = await sb.from("docs").delete().eq("collection", op.c).eq("id", op.id); if (r.error) throw r.error; }
+          else await remove(op.c, op.id);
         } catch (e) {
           if (isNetErr(e)) break;                 // still no signal: try again later
           if (window.cjReport) window.cjReport("queue-drop: " + (e && e.message || e), "offline");
@@ -249,12 +249,65 @@
   }
   window.addEventListener("online", function () { flush(); });
   setInterval(function () { if (qGet().length) flush(); }, 20000);
-  function clearLocal() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("cj-c-" + uid) === 0 || k.indexOf("cj-q-" + uid) === 0) localStorage.removeItem(k); }); } catch (e) {} }
+  function clearLocal() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("cj-c-" + uid) === 0 || k.indexOf("cj-q-" + uid) === 0 || k.indexOf("cj-sh-" + uid) === 0) localStorage.removeItem(k); }); } catch (e) {} }
   window.cjPending = function () { return uid ? qGet().length : 0; };
+  /* ---------- a car shared with one more person ----------
+     The records stay in the owner's account. Here they get names of their own, so they never mix with the member's
+     own cars: the car is "sh_<share id>", and each record is "sh_<share id>~<its id>". Writes go back to the owner. */
+  var shares = { mine: [], withMe: [] }, sharesP = null;
+  function shKey() { return "cj-sh-" + uid; }
+  function loadShares() {
+    return sharesP || (sharesP = (async function () {
+      try {
+        var r = await sb.from("car_shares").select("id,owner_id,car_id,car_name,member_id,owner_email,member_email,expires_at,accepted_at");
+        if (r.error) throw r.error;
+        shares = { mine: r.data.filter(function (x) { return x.owner_id === uid; }), withMe: r.data.filter(function (x) { return x.member_id === uid && x.accepted_at; }) };
+        try { localStorage.setItem(shKey(), JSON.stringify(shares)); } catch (e) {}
+      } catch (e) {
+        try { shares = JSON.parse(localStorage.getItem(shKey()) || "null") || shares; } catch (x) {}
+      }
+      return shares;
+    })());
+  }
+  function aliasOf(owner, car) { var s = shares.withMe.find(function (x) { return x.owner_id === owner && x.car_id === car; }); return s ? "sh_" + s.id : null; }
+  function shareOfAlias(a) { var m = /^sh_([0-9a-f]+)/.exec(String(a || "")); return m ? shares.withMe.find(function (x) { return x.id === m[1]; }) || null : null; }
+  // the owner's account, the record's real id and real car for a record of a shared car (null for the user's own records)
+  function target(c, id, d) {
+    var sid = String(id || ""), sh, real = sid;
+    if (c === "garage") { sh = shareOfAlias(sid); if (sh) real = sh.car_id; }
+    else if (sid.indexOf("~") > 0 && sid.indexOf("sh_") === 0) { sh = shareOfAlias(sid.split("~")[0]); real = sid.slice(sid.indexOf("~") + 1); }
+    else if (d && d.carId) sh = shareOfAlias(d.carId);
+    if (!sh) return null;
+    var data = d;
+    if (d && c !== "garage") { data = Object.assign({}, d); data.carId = sh.car_id; }
+    return { owner: sh.owner_id, id: real, data: data };
+  }
+  function fromOwner(c, x) {
+    if (!x.user_id || x.user_id === uid) return { id: x.id, data: x.data };
+    var car = c === "garage" ? x.id : ((x.data && x.data.carId) || "car"), a = aliasOf(x.user_id, car);
+    if (!a) return null;
+    var d = Object.assign({}, x.data);
+    if (c === "garage") { d.shared = { id: a.slice(3), role: "member", other: (shareOfAlias(a) || {}).owner_email || "" }; return { id: a, data: d, owner: x.user_id }; }
+    d.carId = a;
+    return { id: a + "~" + x.id, data: d, owner: x.user_id };
+  }
+  window.cjShares = {
+    list: async function () { sharesP = null; return loadShares(); },
+    info: function (carId) {
+      var s = shareOfAlias(carId); if (s) return { id: s.id, role: "member", other: s.owner_email, name: s.car_name };
+      var m = shares.mine.find(function (x) { return x.car_id === carId; });
+      return m ? { id: m.id, role: "owner", other: m.member_email, pending: !m.accepted_at, expires: m.expires_at } : null;
+    },
+    invite: async function (carId) { var r = await sb.rpc("share_car_invite", { p_car: carId }); if (r.error) throw r.error; sharesP = null; await loadShares(); return r.data; },
+    preview: async function (token) { var r = await sb.rpc("share_car_preview", { p_token: token }); if (r.error) throw r.error; return r.data; },
+    accept: async function (token) { var r = await sb.rpc("share_car_accept", { p_token: token }); if (r.error) throw r.error; sharesP = null; await loadShares(); return r.data; },
+    remove: async function (id) { var r = await sb.rpc("share_car_remove", { p_id: id }); if (r.error) throw r.error; sharesP = null; await loadShares(); return r.data; }
+  };
   async function load(c) {
     var r, rows;
     try {
-      r = await sb.from("docs").select("id,data").eq("collection", c);
+      await loadShares();
+      r = await sb.from("docs").select("id,data,user_id").eq("collection", c);
       if (r.error) throw r.error;
     } catch (e) {
       if (!isNetErr(e)) throw e;
@@ -262,7 +315,7 @@
       if (!cached) throw e;
       cache[c] = applyQueue(c, cached); emit(c); return;      // offline: show the last data we had
     }
-    rows = r.data.map(function (x) { return { id: x.id, data: x.data }; });
+    rows = r.data.map(function (x) { return fromOwner(c, x); }).filter(Boolean);
     var legacy = await decryptRows(c, rows);
     saveCache(c, rows.map(function (x) { return { id: x.id, data: x.data }; }));
     cache[c] = applyQueue(c, rows);
@@ -279,15 +332,25 @@
     emit(c);
   }
   async function upsert(c, id, d) {
-    var stored = await encryptDoc(c, d);
+    await loadShares();
+    var t = target(c, id, d), owner = t ? t.owner : uid;
+    if (t) { id = t.id; d = t.data; }
+    if (c === "garage" && d && d.shared) { d = Object.assign({}, d); delete d.shared; }
+    var stored = await encryptDoc(c, d, owner);
     var r = await sb.from("docs").upsert(
-      { id: id, collection: c, data: stored, user_id: uid, updated_at: new Date().toISOString() },
+      { id: id, collection: c, data: stored, user_id: owner, updated_at: new Date().toISOString() },
       { onConflict: "user_id,collection,id" });
     if (r.error) throw r.error;
   }
   async function saveOrQueue(c, id, v) {
     try { await upsert(c, id, v); }
     catch (e) { if (isNetErr(e)) { enqueue({ op: "set", c: c, id: id, d: v }); return; } throw e; }
+  }
+  async function remove(c, id) {
+    await loadShares();
+    var t = target(c, id, null);
+    var r = await sb.from("docs").delete().eq("collection", c).eq("id", t ? t.id : id).eq("user_id", t ? t.owner : uid);
+    if (r.error) throw r.error;
   }
   function merge(a, b) {
     var o = Object.assign({}, a);
@@ -315,8 +378,7 @@
       delete: async function () {
         cache[c] = (cache[c] || []).filter(function (x) { return x.id !== id; }); emit(c);
         try {
-          var r = await sb.from("docs").delete().eq("collection", c).eq("id", id);
-          if (r.error) throw r.error;
+          await remove(c, id);
         } catch (e) { if (isNetErr(e)) { enqueue({ op: "del", c: c, id: id }); return; } throw e; }
       },
       onSnapshot: function () { return function () {}; }
@@ -590,6 +652,11 @@
   function b64u(s) { var p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); var a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
   function standalone() { return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
   var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  window.cjMonthlyTest = async function () {
+    var r = await sb.functions.invoke("push", { body: { action: "monthlyTest" } });
+    if (r.error) { var st = r.error.context && r.error.context.status; if (st === 429) return { error: "too_many" }; throw r.error; }
+    return r.data;
+  };
   window.cjPush = {
     // "ok" | "need-install" (iPhone: add to home screen first) | "unsupported" | "denied"
     support: function () {
