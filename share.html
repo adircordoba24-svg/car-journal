@@ -8,6 +8,7 @@
 <title>היסטוריית רכב · יומן הרכב</title>
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="stylesheet" href="fonts/fonts.css">
+<!--i18n--><script>window.CJ_I18N_V={"en": "7aff2dd670", "es": "0507ac785b"}</script><script src="i18n/core.js?v=f8e7c0a18e"></script><!--/i18n-->
 <style>
 :root{--bg:#eef0f2;--surface:#fff;--raised:#f6f5f2;--line:#d9dce1;--soft:#e7e9ec;--fg:#16191e;--muted:#5d6570;--accent:#7d5f28;--ok:#226d48;--warn:#8f6208;--crit:#b13f2e;
   --f-d:"Bellefair",Georgia,serif;--f-b:"IBM Plex Sans Hebrew","Heebo",system-ui,sans-serif;--f-m:"IBM Plex Mono",ui-monospace,monospace;color-scheme:light}
@@ -23,7 +24,7 @@ h2{font:22px var(--f-d);margin:0 0 10px}
 .tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:start;font-weight:600;color:var(--muted);padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}td{padding:8px;border-bottom:1px solid var(--soft);vertical-align:top}
 .n{font-family:var(--f-m);white-space:nowrap}.warn{color:var(--crit);font-weight:600}.ok{color:var(--ok)}
 .note{font-size:13px;color:var(--muted)}.msg{text-align:center;padding:40px 16px}
-footer{text-align:center;font-size:12.5px;color:var(--muted)}footer a{color:var(--accent)}
+footer{text-align:center;font-size:12.5px;color:var(--muted)}footer a{color:var(--accent)}footer .lang{margin-top:10px}footer select{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px}
 </style>
 </head>
 <body>
@@ -33,10 +34,11 @@ footer{text-align:center;font-size:12.5px;color:var(--muted)}footer a{color:var(
 (function(){
   var C=window.CJ_CONFIG||{},m=document.getElementById('m');
   var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
-  var fd=function(s){if(!s)return '—';var d=new Date(String(s).slice(0,10)+'T12:00:00');return isNaN(d)?esc(s):d.toLocaleDateString('he-IL',{day:'numeric',month:'short',year:'numeric'});};
+  var LOC=window.cjLocale||'he-IL';
+  var fd=function(s){if(!s)return '—';var d=new Date(String(s).slice(0,10)+'T12:00:00');return isNaN(d)?esc(s):d.toLocaleDateString(LOC,{day:'numeric',month:'short',year:'numeric'});};
   var km=function(v){return v==null?'—':Math.round(v).toLocaleString('en-US');};
   var ils=function(v){return v==null?'—':'₪'+Math.round(v).toLocaleString('en-US');};
-  var token=location.hash.slice(1);history.replaceState(null,'',location.pathname);
+  var token=location.hash.slice(1);try{if(token)sessionStorage.setItem('cj-share-tok',token);else token=sessionStorage.getItem('cj-share-tok')||'';}catch(e){}history.replaceState(null,'',location.pathname);
   function fail(t){m.innerHTML='<div class="card msg"><h1 style="font-size:26px">'+t+'</h1><p class="note">אפשר לבקש מבעל הרכב קישור חדש.</p></div>';}
   if(!/^[\w-]{20,}$/.test(token)){fail('הקישור לא תקין');return;}
   fetch(C.url+'/rest/v1/rpc/share_get',{method:'POST',headers:{apikey:C.anonKey,'Content-Type':'application/json'},body:JSON.stringify({p_token:token})})
@@ -51,7 +53,7 @@ footer{text-align:center;font-size:12.5px;color:var(--muted)}footer a{color:var(
     h+='<section class="card"><h2>היסטוריית טיפולים</h2>'+(sv.length?'<div class="tw"><table><thead><tr><th>תאריך</th><th>ק״מ</th><th>מה נעשה</th><th>מוסך</th>'+(s.costs?'<th>עלות</th>':'')+'</tr></thead><tbody>'+sv.map(function(r){return '<tr><td class="n">'+fd(r.date)+'</td><td class="n">'+km(r.odo)+'</td><td>'+esc(r.title)+'</td><td>'+esc(r.garage)+'</td>'+(s.costs?'<td class="n">'+ils(r.cost)+'</td>':'')+'</tr>';}).join('')+'</tbody></table></div>':'<p class="note">לא תועדו טיפולים.</p>')+'</section>';
     if((s.checks||[]).length)h+='<section class="card"><h2>בדיקות שוטפות</h2><div class="tw"><table><thead><tr><th>בדיקה</th><th>בוצעה לאחרונה</th><th>פעמים</th></tr></thead><tbody>'+s.checks.map(function(x){return '<tr><td>'+esc(x.title)+'</td><td class="n">'+fd(x.last)+'</td><td class="n">'+x.count+'</td></tr>';}).join('')+'</tbody></table></div></section>';
     if(s.costs)h+='<section class="card"><h2>הוצאות מתועדות</h2><table><tbody><tr><th>דלק</th><td class="n">'+ils(s.costs.fuel)+'</td></tr><tr><th>טיפולים ותיקונים</th><td class="n">'+ils(s.costs.service)+'</td></tr><tr><th>אחר</th><td class="n">'+ils(s.costs.other)+'</td></tr></tbody></table></section>';
-    h+='<footer>המידע נכון ל־'+fd(s.createdAt)+', כפי שבעל הרכב תיעד ביומן הרכב. הקישור בתוקף עד '+fd(j.expires_at)+'.<br><a href="./">יומן הרכב</a></footer>';
+    h+='<footer>המידע נכון ל־'+fd(s.createdAt)+', כפי שבעל הרכב תיעד ביומן הרכב. הקישור בתוקף עד '+fd(j.expires_at)+'.<br><a href="./">יומן הרכב</a>'+(window.cjLangSelect?'<div class="lang"><label for="shLang">שפה</label> '+window.cjLangSelect('shLang')+'</div>':'')+'</footer>';
     m.innerHTML=h;
   }).catch(function(){fail('אין חיבור כרגע');});
 })();

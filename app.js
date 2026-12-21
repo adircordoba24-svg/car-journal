@@ -132,7 +132,7 @@ function kmPerDay(){
   return d>0?Math.max(5,(b.odo-a.odo)/d):40;
 }
 function fuelEff(){
-  const f=[...S.fuel].filter(r=>n(r.odo)).sort((a,b)=>a.odo-b.odo);
+  const f=[...S.fuel].filter(r=>n(r.odo)&&r.kind!=='charge').sort((a,b)=>a.odo-b.odo);
   const out=[];let last=null,acc=0;
   for(const r of f){
     if(!last){ if(r.full) {last=r;acc=0;} continue; }
@@ -284,8 +284,8 @@ function go(v){
 
 /* ---------- charts ---------- */
 function niceMax(v){if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));const m=v/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p;}
-function lineChart(pts,{h=200,fmt=v=>nf1.format(v),unit=''}={}){
-  if(pts.length<2) return `<div class="empty">הגרף יופיע אחרי עוד תדלוק מלא עם קילומטראז׳</div>`;
+function lineChart(pts,{h=200,fmt=v=>nf1.format(v),unit='',empty='הגרף יופיע אחרי עוד תדלוק מלא עם קילומטראז׳'}={}){
+  if(pts.length<2) return `<div class="empty">${empty}</div>`;
   const W=380,H=h,L=44,R=14,T=16,B=24;
   const ys=pts.map(p=>p.y);let lo=Math.min(...ys),hi=Math.max(...ys);
   const span=(hi-lo)||hi*.1||1;lo=Math.max(0,lo-span*.25);hi=hi+span*.25;
@@ -451,15 +451,16 @@ function vHomeMobile(){
     ${top&&top.r.kind==='service'?estLine(top.r):''}
   </section>
   <section class="m m-actions four">
-    <button class="m-act primary" data-act="fuelQuick">${I('fuel')}<span>תדלוק</span></button>
+    ${isEV(S.car)?`<button class="m-act primary" data-act="chargeForm">${I('battery')}<span>טעינה</span></button>`:`<button class="m-act primary" data-act="fuelQuick">${I('fuel')}<span>תדלוק</span></button>`}
     <button class="m-act" data-act="checks">${I('oil')}<span>בדיקה</span></button>
     <button class="m-act" data-act="voice" ${sample?'':'disabled'}>${I('mic')}<span>בקול</span></button>
     <button class="m-act" data-act="quick">${I('plus')}<span>רישום</span></button>
   </section>
   ${noKmBanner('m')}
+  ${nudges('m')}
   ${healthCard()}
   <section class="m m-kpis" aria-label="נתונים" role="region" tabindex="0">
-    <div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}</div><div class="d">${eff?'ממוצע':'אחרי 2 מילויים מלאים'}</div></div>
+    ${isEV(S.car)?evKpi(true):`<div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}</div><div class="d">${eff?'ממוצע':'אחרי 2 מילויים מלאים'}</div></div>`}
     <div class="card kpi"><div class="eyebrow">החודש</div><div class="v">${ils(mSpend)}</div><div class="d">הוצאות</div></div>
     <div class="card kpi"><div class="eyebrow">טסט</div><div class="v">${docs&&docs.st.daysLeft!==null?(docs.st.daysLeft<0?'עבר':docs.st.daysLeft):'—'}${docs&&docs.st.daysLeft>=0?'<small>ימים</small>':''}</div><div class="d">${docs?'עד '+fmtD(docs.st.dueDate):''}</div></div>
     <div class="card kpi"><div class="eyebrow">נסיעה</div><div class="v">${km(kmPerDay())}<small>ק״מ</small></div><div class="d">ביום בממוצע</div></div>
@@ -510,10 +511,11 @@ function vHome(){
       </div>
     </div>
   </section>
+  ${nudges('d')}
   <section class="hd-row">${healthCard()}${countdownCard()}</section>
   <section class="kpis">
-    <div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}<small>ממוצע</small></div>
-      <div class="d">${eff?`אחרון ${nf1.format(eff.last)}${effDelta!==null?` (${effDelta>=0?'+':''}${nf1.format(effDelta)})`:''}`:'נדרשים שני מילויים מלאים'}</div>${eff?spark(eff.series.slice(-10).map(x=>x.kmpl)):''}</div>
+${isEV(S.car)?evKpi():`<div class="card kpi"><div class="eyebrow">ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}<small>ממוצע</small></div>
+      <div class="d">${eff?`אחרון ${nf1.format(eff.last)}${effDelta!==null?` (${effDelta>=0?'+':''}${nf1.format(effDelta)})`:''}`:'נדרשים שני מילויים מלאים'}</div>${eff?spark(eff.series.slice(-10).map(x=>x.kmpl)):''}</div>`}
     <div class="card kpi"><div class="eyebrow">הוצאות החודש</div><div class="v">${ils(mSpend)}</div><div class="d">${pd(thisM+'-15').toLocaleDateString(LOC,{month:'long',year:'numeric'})}</div>${spark(lastMonths(6).map(m=>sp.filter(r=>monthKey(r.date)===m).reduce((s,r)=>s+r.amount,0)))}</div>
     <div class="card kpi"><div class="eyebrow">עלות לק״מ</div><div class="v">${cpk?'₪'+nf2.format(cpk):'—'}</div><div class="d">${cpk?`${ils(yTotal)} על ${km(kmYear)} ק״מ בשנה האחרונה`:'יחושב אחרי כמה רישומים'}</div></div>
     <div class="card kpi"><div class="eyebrow">טסט שנתי</div><div class="v">${docs&&docs.st.daysLeft!==null?(docs.st.daysLeft<0?'עבר':docs.st.daysLeft):'—'}${docs&&docs.st.daysLeft>=0?'<small>ימים</small>':''}</div><div class="d">${docs?`עד ${fmtD(docs.st.dueDate)}`:'הוסף תזכורת טסט'}</div></div>
@@ -535,13 +537,15 @@ function vHome(){
 }
 
 function vFuel(){
+  if(isEV(S.car))return vCharge();
   const eff=effStats();const effMap=new Map((eff?.series||[]).map(x=>[x.id,x.kmpl]));
-  const rows=[...S.fuel].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.odo||0)-(a.odo||0));
+  const rows=fuelOnly().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.odo||0)-(a.odo||0));
   const ppl=rows.filter(r=>n(r.liters)&&n(r.total)).slice(0,14).reverse().map(r=>({label:fmtD(r.date).replace(/\s?\d{2}$/,''),y:r.total/r.liters}));
   const totL=rows.reduce((s,r)=>s+(n(r.liters)||0),0),totC=rows.reduce((s,r)=>s+(n(r.total)||0),0);
   return `
   <div class="sec-title"><h2>דלק וצריכה</h2><button class="btn primary" data-act="fuelQuick">${I('plus')}תדלוק חדש</button></div>
   ${noKmBanner()}
+  ${nudges()}
   <section class="kpis" style="margin-top:0">
     <div class="card kpi"><div class="eyebrow">ממוצע ק״מ לליטר</div><div class="v">${eff?nf1.format(eff.avg):'—'}</div><div class="d">${eff?`${nf1.format(100/eff.avg)} ל׳ ל־100 ק״מ`:''}</div></div>
     <div class="card kpi"><div class="eyebrow">ליטרים שתודלקו</div><div class="v">${km(totL)}<small>ל׳</small></div><div class="d">${rows.length} תדלוקים</div></div>
@@ -555,7 +559,7 @@ function vFuel(){
   <section class="card" style="margin-top:16px"><div class="card-head"><h2>יומן תדלוקים</h2></div>
   ${rows.length?`<div class="tablewrap"><table class="ledger"><thead><tr><th>תאריך</th><th>תחנה</th><th>ליטרים</th><th>סכום</th><th>לליטר</th><th>ק״מ לליטר</th><th>מד אוץ</th><th></th></tr></thead><tbody>
   ${rows.map(r=>`<tr><td data-label="תאריך">${fmtD(r.date)}</td><td class="wrap">${esc(r.station||'—')}${r.full?'':' <span class="pill neutral">חלקי</span>'}</td><td class="n" data-label="ליטרים">${n(r.liters)?nf1.format(r.liters):'—'}</td><td class="n" data-label="סכום">${ils2(r.total)}</td><td class="n" data-label="לליטר">${n(r.liters)&&n(r.total)?ils2(r.total/r.liters):'—'}</td><td class="n" data-label="ק״מ לליטר">${effMap.has(r.id)?nf1.format(effMap.get(r.id)):'—'}</td><td class="n" data-label="מד אוץ">${n(r.odo)?km(r.odo):'—'}</td><td><div class="rowacts">${rcptChip(r.receipt)}<button class="mini" data-act="fuelForm" data-id="${r.id}" aria-label="עריכה">${I('edit')}</button><button class="mini" data-act="del" data-col="fuel" data-id="${r.id}" aria-label="מחיקה">${I('trash')}</button></div></td></tr>`).join('')}
-  </tbody></table></div>`:`<div class="empty"><b>אין תדלוקים עדיין</b>רשום תדלוק ראשון, או צלם קבלה והסוכן ימלא את הפרטים</div>`}</section>`;
+  </tbody></table></div>`:`<div class="empty"><b>אין תדלוקים עדיין</b>רשום תדלוק ראשון, או צלם קבלה והסוכן ימלא את הפרטים</div>`}</section>`+(hasPlug(S.car)?`<div class="sec-title" style="margin-top:28px"><h2>טעינה</h2><button class="btn" data-act="chargeForm">${I('battery')}טעינה חדשה</button></div>${chargeSection()}`:'');
 }
 
 // routine checks (oil, water, tyre pressure…): what's next, and a log of every time they were done
@@ -837,7 +841,7 @@ function carForm(){
   });
 }
 function quickSheet(){
-  const items=[['fuelQuick','תדלוק','fuel'],['serviceForm','טיפול','wrench'],['expenseForm','הוצאה','receipt'],['checks','בדיקה שוטפת','oil'],['scan','סריקת קבלה','cam'],['voice','רישום בקול','mic'],['light','נורה בלוח','light'],['odo','מד אוץ','gauge']];
+  const items=[...(isEV(S.car)?[]:[['fuelQuick','תדלוק','fuel']]),...(hasPlug(S.car)?[['chargeForm','טעינה','battery']]:[]),['serviceForm','טיפול','wrench'],['expenseForm','הוצאה','receipt'],['checks','בדיקה שוטפת','oil'],['scan','סריקת קבלה','cam'],['voice','רישום בקול','mic'],['light','נורה בלוח','light'],['odo','מד אוץ','gauge']];
   openModal('רישום חדש',`<div class="qgrid">${items.map(([a,l,i])=>`<button class="qbtn" data-act="${a}" ${((a==='scan'||a==='light')&&(!sample||!imgOK))||(a==='voice'&&!sample)?'disabled':''}>${I(i)}${l}</button>`).join('')}</div>`);
 }
 function checksSheet(){
@@ -981,6 +985,7 @@ async function runPlan(btn){
 /* ===== 04-fuel-account.js ===== */
 /* ---------- quick fuel: odometer, receipt, save ---------- */
 function fuelQuick(){
+  if(isEV(S.car))return chargeForm();
   const last=odo();
   const since=S.car?.odoUpdatedAt?Math.max(0,daysBetween(S.car.odoUpdatedAt,today())):0;
   const est=Math.round(last+kmPerDay()*since);
@@ -1073,8 +1078,9 @@ async function accountSheet(){
     <div class="acct-list">
       ${window.cjLangSelect?`<label class="acct-lang" for="acLang">${I('chat')}<span>שפה</span>${window.cjLangSelect('acLang')}</label>`:''}
       <button type="button" data-act="car">${I('edit')}פרטי הרכב</button>
-      <button type="button" data-act="cars">${I('car')}הרכבים שלי (${S.cars.length} מתוך ${MAX_CARS})</button>
+      <button type="button" data-act="cars">${I('car')}הרכבים שלי (${ownCars().length} מתוך ${MAX_CARS})</button>
       <button type="button" id="acPush">${I('bell')}<span id="acPushTxt">התראות לטלפון</span><span class="acct-state" id="acPushState"></span></button>
+      <button type="button" id="acMail">${I('send')}<span>סיכום חודשי במייל</span><span class="acct-state" id="acMailState"></span></button>
       <button type="button" data-act="feedback">${I('chat')}משוב ודיווח על תקלה</button>
       <button type="button" data-act="calendar">${I('cal')}חיבור ליומן גוגל או אייפון</button>
       <button type="button" id="acExport">${I('doc')}ייצוא כל הנתונים (קובץ גיבוי)</button>
@@ -1095,9 +1101,28 @@ async function accountSheet(){
     root.querySelector('#acOut').onclick=()=>A.signOut();
     if(A.isAdmin)A.isAdmin().then(ok=>{if(!ok)return;const l=root.querySelector('.acct-list');if(l&&!l.querySelector('.adm')){const a=document.createElement('a');a.className='adm';a.href='admin.html';a.innerHTML=I('chart')+'מסך מנהל';l.prepend(a);}});
     setupPushRow(root);
+    setupMailRow(root);
     root.querySelector('#acDel').onclick=()=>deleteAccountSheet();
   });
 }
+/* ---------- monthly summary by email: on unless the user turned it off ---------- */
+function setupMailRow(root){
+  const btn=root.querySelector('#acMail');if(!btn)return;
+  const prefs=()=>RAW.person.find(x=>x.id==='prefs')||{};
+  const paint=()=>{const on=prefs().monthlyEmail!==false,st=root.querySelector('#acMailState');if(st){st.textContent=on?'פעיל':'כבוי';st.className='acct-state'+(on?' on':'');}btn.setAttribute('aria-pressed',String(on));};
+  paint();
+  btn.onclick=async()=>{const p=prefs(),on=p.monthlyEmail!==false;
+    try{await setRec('person','prefs',Object.assign({},(({id,...o})=>o)(p),{monthlyEmail:!on}));paint();
+      if(on)toast('הסיכום החודשי במייל כובה');
+      else toastAct('בתחילת כל חודש יישלח אליך סיכום של ההוצאות והצריכה','שלח דוגמה',()=>mailSample(),null,7000);
+    }catch(e){toast('השמירה נכשלה');}};
+}
+async function mailSample(){
+  if(!window.cjMonthlyTest){toast('לא זמין כרגע');return;}
+  try{const r=await window.cjMonthlyTest();toast(r&&r.mailed?'נשלח מייל לדוגמה. בדוק את תיבת הדואר':r&&r.error==='too_many'?'אפשר לשלוח עד 3 דוגמאות ביום':'שליחת מיילים עוד לא הופעלה בשרת');}
+  catch(e){toast('השליחה נכשלה, נסה שוב');}
+}
+
 /* ---------- phone notifications ---------- */
 async function setupPushRow(root){
   const P=window.cjPush,btn=root.querySelector('#acPush');if(!btn)return;
@@ -1196,6 +1221,7 @@ function polCard(p){
     ${!covs.length&&!p.summary?`<p class="small muted" style="margin:0">הפוליסה נשמרה, אבל הסוכן עוד לא קרא אותה. ${sample?'אפשר לבקש קריאה בכפתור למטה.':''}</p>`:''}
     <div class="pol-acts">
       ${(p.files||[]).map((f,i)=>`<button class="btn sm ghost" data-act="docFile" data-id="${p.id}" data-i="${i}">${I('doc')}${(p.files.length>1?'עמוד '+(i+1):'קובץ הפוליסה')}</button>`).join('')}
+      <button class="btn sm ghost" data-act="insCompare">${I('chart')}השוואת הצעות</button>
       ${sample&&covs.length?`<button class="btn sm ghost" data-act="docAsk">${I('chat')}שאלה על הביטוח</button>`:''}
       ${sample&&!covs.length&&(p.files||[]).length?`<button class="btn sm primary" data-act="docEdit" data-id="${p.id}" data-reread="1">${I('spark')}קריאה ע״י הסוכן</button>`:''}
       <button class="btn sm ghost" data-act="docEdit" data-id="${p.id}">${I('edit')}עריכה</button>
@@ -1572,8 +1598,8 @@ function carSheet(){
   const fleet=S.cars.map(c=>({c,nx:carNext(c.id)})).sort((a,b)=>(a.nx?RANK[a.nx.st.status]:3)-(b.nx?RANK[b.nx.st.status]:3));
   const list=fleet.map(({c,nx})=>{const on=c.id===CAR;
     const tag=nx?`<span class="chip" style="${nx.st.status==='over'?'color:var(--crit);border-color:var(--crit)':nx.st.status==='soon'?'color:var(--warn);border-color:var(--warn)':''}">${esc(nx.title)} · ${esc(nx.st.label)}</span>`:'';
-    return `<button type="button" class="caropt ${on?'on':''}" data-car="${esc(c.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(carName(c))}</b><span>${esc([c.year,c.plate,n(c.odometer)?km(c.odometer)+' ק״מ':''].filter(Boolean).join(' · '))}</span>${tag?`<div style="margin-top:6px">${tag}</div>`:''}</div>${on?`<span class="chk">${I('check')}</span>`:''}</button>`;}).join('');
-  const canAdd=S.cars.length<MAX_CARS;
+    return `<button type="button" class="caropt ${on?'on':''}" data-car="${esc(c.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(carName(c))}${c.shared||shareInfo(c)?` <span class="pill neutral">משותף</span>`:''}</b><span>${esc([c.year,c.plate,n(c.odometer)?km(c.odometer)+' ק״מ':''].filter(Boolean).join(' · '))}</span>${tag?`<div style="margin-top:6px">${tag}</div>`:''}</div>${on?`<span class="chk">${I('check')}</span>`:''}</button>`;}).join('');
+  const canAdd=ownCars().length<MAX_CARS;
   openModal(PLAN==='business'?'הצי שלי':'הרכבים שלי',`<div class="stack" style="gap:16px">
     ${S.cars.length>2?`<p class="small muted" style="margin:0">${S.cars.length} רכבים, מסודרים לפי מה שהכי דחוף.</p>`:''}
     ${isBiz()&&S.cars.length>1?`<button type="button" class="btn block" id="carFleet">${I('grid')}כל הצי במסך אחד</button>`:''}
@@ -1582,11 +1608,12 @@ function carSheet(){
     ${(()=>{const act=activeRentals();const past=RAW.rental.filter(r=>!r.active).length;
       return `<div class="car-temp"><div class="eyebrow" style="margin-bottom:6px">רכב זמני</div>${act.map(r=>`<button type="button" class="caropt ${'rent:'+r.id===CAR?'on':''}" data-act="rentGo" data-id="${esc(r.id)}"><div class="ic">${I('car')}</div><div style="min-width:0;flex:1"><b>${esc(rentName(r))}</b><span>${esc(RENT_KIND[r.kind]||'')}${r.end?` · להחזרה ${fmtD(r.end)}`:''}</span></div>${'rent:'+r.id===CAR?`<span class="chk">${I('check')}</span>`:''}</button>`).join('')}
       ${act.length?'':`<button type="button" class="btn block" data-act="rentNew">${I('plus')}רכב חלופי, השכרה או רכב שאול</button>`}${past?`<button type="button" class="linkbtn" data-act="rentHist" style="margin-top:6px">רכבים זמניים קודמים (${past})</button>`:''}</div>`;})()}
-    ${S.car&&!S.car.example&&!S.car.temp?`<div class="car-sell"><div class="eyebrow" style="margin-bottom:6px">מכירה</div><div class="stack" style="gap:8px"><button type="button" class="btn block" data-act="valuation">${I('chart')}כמה שווה ה${esc(carName(S.car))}?</button><button type="button" class="btn block" data-act="transfer">${I('send')}מכרתי את הרכב: העברת ההיסטוריה לקונה</button></div></div>`:''}
+    ${shareBlock()}
+    ${S.car&&!S.car.example&&!S.car.temp&&!S.car.shared?`<div class="car-sell"><div class="eyebrow" style="margin-bottom:6px">מכירה</div><div class="stack" style="gap:8px"><button type="button" class="btn block" data-act="valuation">${I('chart')}כמה שווה ה${esc(carName(S.car))}?</button><button type="button" class="btn block" data-act="transfer">${I('send')}מכרתי את הרכב: העברת ההיסטוריה לקונה</button></div></div>`:''}
     ${window.cjSB?`<button type="button" class="linkbtn" data-act="claim">קיבלת קוד העברה מהבעלים הקודמים?</button>`:''}
     ${S.car&&!S.car.example&&!S.car.temp&&window.cjSB?`<button type="button" class="btn block" data-act="govInfo">${I('search')}נתוני משרד התחבורה וריקולים</button>`:''}
     ${S.car&&!S.car.example&&!S.car.temp?`<button type="button" class="btn block" data-act="report">${I('doc')}דוח היסטוריה של ${esc(carName(S.car))} (PDF)</button>`:''}
-    ${S.cars.length>1&&S.car&&!S.car.temp?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
+    ${S.cars.length>1&&S.car&&!S.car.temp&&!S.car.shared?`<button type="button" class="btn ghost block" id="carDel" style="color:var(--crit)">${I('trash')}מחיקת ${esc(carName(S.car))} וכל הרישומים שלו</button>`:''}
   </div>`,root=>{
     root.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{closeModal();switchCar(b.dataset.car);});
     const a=root.querySelector('#carAdd');if(a)a.onclick=()=>{closeModal();let id='car';for(let i=2;S.cars.some(c=>c.id===id);i++)id='car'+i;onboarding(2,{carId:id});};
@@ -1862,7 +1889,7 @@ function vFleet(){
     <div class="fl-bars">${[...st].sort((a,b)=>b.year-a.year).slice(0,10).map(s=>`<button type="button" class="fl-bar" data-act="flCar" data-id="${esc(s.c.id)}" data-go="expense"><span class="fl-bar-l">${esc(carName(s.c))}</span><span class="fl-bar-t"><i style="width:${Math.max(2,Math.round(s.year/maxY*100))}%"></i></span><span class="fl-bar-v">${ils(s.year)}</span></button>`).join('')}</div>
     ${st.length>1&&yTotal>0?`<p class="small muted" style="margin:12px 0 0">ממוצע לרכב: ${ils(yTotal/st.length)} מתחילת השנה.</p>`:''}</section>
   <section class="fl-foot">
-    ${S.cars.length<MAX_CARS?`<button class="btn" data-act="flAdd">${I('plus')}הוספת רכב בצילום רישיון</button><button class="btn" data-act="flImport">${I('upload')}ייבוא רכבים מאקסל</button>`:`<p class="small muted">הצי מלא: ${S.cars.length} מתוך ${MAX_CARS} רכבים. כדי להוסיף עוד, פנה אלינו דרך המשוב.</p>`}
+    ${ownCars().length<MAX_CARS?`<button class="btn" data-act="flAdd">${I('plus')}הוספת רכב בצילום רישיון</button><button class="btn" data-act="flImport">${I('upload')}ייבוא רכבים מאקסל</button>`:`<p class="small muted">הצי מלא: ${S.cars.length} מתוך ${MAX_CARS} רכבים. כדי להוסיף עוד, פנה אלינו דרך המשוב.</p>`}
   </section>`;
 }
 function openFleetCar(id,goTo){
@@ -2005,7 +2032,7 @@ plate = מספר רישוי. test = תאריך תוקף רישיון הרכב / 
   return {row:typeof r.headerRow==='number'?r.headerRow:0,map};
 }
 function importSheet(){
-  if(S.cars.length>=MAX_CARS){toast(`החשבון כולל עד ${MAX_CARS} רכבים`);return;}
+  if(ownCars().length>=MAX_CARS){toast(`החשבון כולל עד ${MAX_CARS} רכבים`);return;}
   openModal('ייבוא רכבים מאקסל',`<div class="stack" style="gap:14px">
     <p class="small muted" style="margin:0">מעלים קובץ Excel או CSV עם רשימת הרכבים, שורה לכל רכב. היומן מזהה לבד את העמודות: מספר רישוי, יצרן, דגם, שנה, דלק, קילומטראז׳, טסט, ביטוח, טיפול אחרון ונהג.</p>
     <div class="drop" id="imBox"><input type="file" id="imF" accept=".xlsx,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><span id="imTxt">${I('upload')} בחירת קובץ Excel או CSV</span></div>
@@ -2018,7 +2045,7 @@ function importSheet(){
     const draw=()=>{
       if(!root.contains(out))return;
       const cars=rowsToCars(rows,hdr,map);const fresh=cars.filter(c=>c.status==='new');
-      const room=Math.max(0,MAX_CARS-S.cars.length);const take=fresh.slice(0,room);
+      const room=Math.max(0,MAX_CARS-ownCars().length);const take=fresh.slice(0,room);
       const head=hdr>=0?(rows[hdr]||[]):(rows[0]||[]).map(()=>'');
       const opts=k=>`<option value="-1">—</option>`+head.map((h,i)=>`<option value="${i}" ${map[k]===i?'selected':''}>${esc(String(h==null||h===''?'עמודה '+(i+1):h).slice(0,30))}</option>`).join('');
       const lab={new:'',exists:'כבר ביומן',dup:'כפול בקובץ',skip:'חסר יצרן'};
@@ -2459,6 +2486,11 @@ document.addEventListener('click',e=>{
     case 'quick':quickSheet();break;
     case 'fuelForm':fuelForm(id);break;
     case 'fuelQuick':fuelQuick();break;
+    case 'chargeForm':chargeForm(id);break;
+    case 'effChecked':effChecked(id);break;
+    case 'nudgeX':nudgeHide(id);break;
+    case 'insCompare':insCompare();break;
+    case 'shareCar':closeModal();shareCarSheet();break;
     case 'serviceForm':serviceForm(id);break;
     case 'expenseForm':expenseForm(id);break;
     case 'remForm':remForm(null,b.dataset.kind);break;
@@ -2890,6 +2922,8 @@ function lightSheet(){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="govInfo"],[data-act="light"]');if(!b)return;if(b.dataset.act==='light')lightSheet();else govSheet();});
 // check once in a while, in the background
 const _ar2=afterRender;afterRender=function(){_ar2();if(!govSync.done&&!govSync._t)govSync._t=setTimeout(()=>{govSync._t=null;if(S.ready.size<COLS.length||!S.cars.length)return;govSync.done=true;govSync().catch(()=>{});},2500);};
+// opened from a "new recall" notification: show the car's ministry data and recalls
+try{if(new URLSearchParams(location.search).get('recalls')){history.replaceState(null,'',location.pathname+location.hash);const t=setInterval(()=>{if(S.ready.size>=COLS.length&&S.car){clearInterval(t);if(window.cjSB&&!S.car.example)govSheet();}},300);setTimeout(()=>clearInterval(t),20000);}}catch(e){}
 
 /* ===== 084-share-cal.js ===== */
 /* ---------- link for a buyer (read only, expires), and the calendar subscription ---------- */
@@ -3402,4 +3436,227 @@ function claimSheet(pre){
 try{const m=location.hash.match(/^#claim=([A-Za-z0-9-]+)/);if(m){const code=m[1];history.replaceState(null,'',location.pathname);const t=setInterval(()=>{if(window.cjSB&&S.ready.size>=COLS.length){clearInterval(t);claimSheet(code);}},700);setTimeout(()=>clearInterval(t),60000);}}catch(e){}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="valuation"],[data-act="transfer"],[data-act="claim"],[data-act="accidents"]');if(!b)return;
   const a=b.dataset.act;if(a==='valuation')valuationSheet();else if(a==='transfer')transferSheet();else if(a==='claim')claimSheet();else accidentsSheet();});
+
+/* ===== 088-ev.js ===== */
+/* ---------- electric cars: charging log ----------
+   A charge is a fuel record with kind:'charge' (kWh instead of liters), so it counts in costs, reports and backups
+   like a fill-up. Electric cars see only charging; plug-in hybrids see both. */
+const isEV=c=>/חשמל/.test(String(c?.fuelType||''));
+const hasPlug=c=>isEV(c)||/פלאג/.test(String(c?.fuelType||''));
+const isCharge=r=>r&&r.kind==='charge';
+const CH_PLACE={home:'בבית',public:'עמדה ציבורית',work:'בעבודה',fast:'טעינה מהירה'};
+const fuelOnly=()=>S.fuel.filter(r=>!isCharge(r));
+const charges=()=>S.fuel.filter(isCharge);
+
+// kWh per 100 km between charges that have an odometer reading: energy put in at a charge = energy used since the one before
+function chargeStats(){
+  const all=charges();if(!all.length)return null;
+  const pts=all.filter(r=>n(r.odo)&&n(r.kwh)).sort((a,b)=>a.odo-b.odo);
+  const series=[];let tk=0,te=0;
+  for(let i=1;i<pts.length;i++){const d=pts[i].odo-pts[i-1].odo;if(d>0&&d<2000){series.push({id:pts[i].id,date:pts[i].date,odo:pts[i].odo,kwh100:pts[i].kwh/d*100,km:d});tk+=d;te+=n(pts[i].kwh);}}
+  const kwh=all.reduce((s,r)=>s+(n(r.kwh)||0),0),cost=all.reduce((s,r)=>s+(n(r.total)||0),0);
+  const home=all.filter(r=>r.place==='home').reduce((s,r)=>s+(n(r.kwh)||0),0);
+  return {n:all.length,kwh,cost,avg:tk?te/tk*100:null,perKm:tk&&te?(cost*(te/kwh))/tk:null,homeShare:kwh?home/kwh:0,series};
+}
+
+function chargeForm(id,pre){
+  const r=id?S.fuel.find(x=>x.id===id):Object.assign({date:today(),odo:'',place:'home'},pre||{});
+  openModal(id?'עריכת טעינה':'טעינה חדשה',`<form id="chf"><div class="fgrid">
+   <div class="field"><label for="chD">תאריך</label><input type="date" id="chD" value="${esc(r.date)}" required></div>
+   <div class="field"><label for="chO">מד אוץ (ק״מ)</label><input type="number" id="chO" inputmode="numeric" value="${esc(r.odo??'')}" placeholder="אחרון: ${km(odo())}"></div>
+   <div class="field"><label for="chK">כמה קוט״ש נטענו</label><input type="number" step="0.1" id="chK" inputmode="decimal" value="${esc(r.kwh??'')}" required></div>
+   <div class="field"><label for="chT">סכום ששולם (₪)</label><input type="number" step="0.01" id="chT" inputmode="decimal" value="${esc(r.total??'')}"></div>
+   <div class="field"><label for="chP">מחיר לקוט״ש (₪)</label><input type="number" step="0.001" id="chP" inputmode="decimal" value="${esc(r.pricePerKwh??'')}"></div>
+   <div class="field"><label for="chW">איפה נטען</label><select id="chW">${Object.entries(CH_PLACE).map(([k,v])=>`<option value="${k}" ${r.place===k?'selected':''}>${v}</option>`).join('')}</select></div>
+   <div class="field"><label for="chA">סוללה לפני (%)</label><input type="number" id="chA" min="0" max="100" inputmode="numeric" value="${esc(r.socFrom??'')}"></div>
+   <div class="field"><label for="chB">סוללה אחרי (%)</label><input type="number" id="chB" min="0" max="100" inputmode="numeric" value="${esc(r.socTo??'')}"></div>
+   <div class="field full"><label for="chS">עמדה או חברה</label><input type="text" id="chS" value="${esc(r.station||'')}" placeholder="אפקון, EVcharge, Tesla…"></div>
+   ${fileField('קבלה','chFile')}
+   <div class="field full"><label for="chN">הערה</label><input type="text" id="chN" value="${esc(r.note||'')}"></div>
+  </div><div class="formacts"><button class="btn primary" type="submit">${I('check')}שמירה</button><button class="btn ghost" type="button" data-act="close">ביטול</button></div></form>`,root=>{
+    const getFile=wireFile(root,'chFile');
+    const K=root.querySelector('#chK'),T=root.querySelector('#chT'),P=root.querySelector('#chP');
+    const calc=src=>{const k=n(K.value),t=n(T.value),p=n(P.value);
+      if(src!=='p'&&k&&t)P.value=(t/k).toFixed(3);else if(src==='p'&&p&&k)T.value=(p*k).toFixed(2);};
+    K.oninput=()=>calc('k');T.oninput=()=>calc('t');P.oninput=()=>calc('p');
+    // a home charge with no price: use the last home price the user entered
+    if(!id&&!n(P.value)){const last=charges().filter(x=>x.place==='home'&&n(x.pricePerKwh)).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];if(last)P.placeholder=nf2.format(last.pricePerKwh);}
+    root.querySelector('#chf').onsubmit=async e=>{e.preventDefault();const btn=e.submitter||root.querySelector('[type=submit]');busy(btn,true);
+      try{const pct=v=>{const x=n(v);return x==null?null:Math.max(0,Math.min(100,x));};
+        const data={kind:'charge',date:fv(root,'chD'),odo:n(fv(root,'chO')),kwh:n(fv(root,'chK')),total:n(fv(root,'chT')),pricePerKwh:n(fv(root,'chP'))||n(P.placeholder),
+          place:fv(root,'chW'),socFrom:pct(fv(root,'chA')),socTo:pct(fv(root,'chB')),station:fv(root,'chS'),note:fv(root,'chN'),liters:null};
+        if(!data.total&&data.kwh&&data.pricePerKwh)data.total=+(data.kwh*data.pricePerKwh).toFixed(2);
+        const f=getFile();if(f){const rc=await uploadReceipt(f);if(rc)data.receipt=rc;}
+        if(id)await updRec('fuel',id,data);else await addRec('fuel',data);
+        await bumpOdo(data.odo);closeModal();toast('הטעינה נשמרה');
+      }catch(err){console.error(err);busy(btn,false);toast('השמירה נכשלה. בדוק את החיבור ונסה שוב');}};
+  });
+}
+
+function chargeSection(){
+  const st=chargeStats(),rows=charges().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.odo||0)-(a.odo||0));
+  const m=new Map((st?.series||[]).map(x=>[x.id,x.kwh100]));
+  return `<section class="kpis" style="margin-top:0">
+    <div class="card kpi"><div class="eyebrow">קוט״ש ל־100 ק״מ</div><div class="v">${st&&st.avg?nf1.format(st.avg):'—'}</div><div class="d">${st&&st.avg?`${nf1.format(100/st.avg)} ק״מ לקוט״ש`:'נדרשות שתי טעינות עם קילומטראז׳'}</div></div>
+    <div class="card kpi"><div class="eyebrow">אנרגיה שנטענה</div><div class="v">${km(st?.kwh||0)}<small>קוט״ש</small></div><div class="d">${st?st.n:0} טעינות</div></div>
+    <div class="card kpi"><div class="eyebrow">עלות הטעינות</div><div class="v">${ils(st?.cost||0)}</div><div class="d">${st&&st.kwh?`ממוצע ${ils2(st.cost/st.kwh)} לקוט״ש`:''}</div></div>
+    <div class="card kpi"><div class="eyebrow">עלות לק״מ</div><div class="v">${st&&st.perKm?'₪'+nf2.format(st.perKm):'—'}</div><div class="d">${st&&st.kwh?`${Math.round(st.homeShare*100)}% נטען בבית`:''}</div></div>
+  </section>
+  <section class="card" style="margin-top:16px"><div class="card-head"><h2>קוט״ש ל־100 ק״מ לאורך זמן</h2><span class="small muted">בין טעינות</span></div>${lineChart((st?.series||[]).slice(-14).map(x=>({label:fmtD(x.date).replace(/\s?\d{2}$/,''),y:x.kwh100})),{unit:'קוט״ש ל־100 ק״מ',empty:'הגרף יופיע אחרי עוד טעינה עם קילומטראז׳'})}</section>
+  <section class="card" style="margin-top:16px"><div class="card-head"><h2>יומן טעינות</h2></div>
+  ${rows.length?`<div class="tablewrap"><table class="ledger"><thead><tr><th>תאריך</th><th>איפה</th><th>קוט״ש</th><th>סכום</th><th>סוללה</th><th>ל־100 ק״מ</th><th>מד אוץ</th><th></th></tr></thead><tbody>
+  ${rows.map(r=>`<tr><td data-label="תאריך">${fmtD(r.date)}</td><td class="wrap">${esc(CH_PLACE[r.place]||'—')}${r.station?` · ${esc(r.station)}`:''}</td><td class="n" data-label="קוט״ש">${n(r.kwh)?nf1.format(r.kwh):'—'}</td><td class="n" data-label="סכום">${n(r.total)?ils2(r.total):'—'}</td><td class="n" data-label="סוללה">${r.socFrom!=null||r.socTo!=null?`<bdi>${r.socFrom??'?'}%–${r.socTo??'?'}%</bdi>`:'—'}</td><td class="n" data-label="ל־100 ק״מ">${m.has(r.id)?nf1.format(m.get(r.id)):'—'}</td><td class="n" data-label="מד אוץ">${n(r.odo)?km(r.odo):'—'}</td><td><div class="rowacts">${rcptChip(r.receipt)}<button class="mini" data-act="chargeForm" data-id="${r.id}" aria-label="עריכה">${I('edit')}</button><button class="mini" data-act="del" data-col="fuel" data-id="${r.id}" aria-label="מחיקה">${I('trash')}</button></div></td></tr>`).join('')}
+  </tbody></table></div>`:`<div class="empty"><b>אין טעינות עדיין</b>רשום טעינה ראשונה: כמה קוט״ש נטענו, כמה שילמת ואיפה</div>`}</section>`;
+}
+
+function vCharge(){
+  return `<div class="sec-title"><h2>טעינה וצריכה</h2><button class="btn primary" data-act="chargeForm">${I('plus')}טעינה חדשה</button></div>${chargeSection()}`;
+}
+
+function evKpi(short){
+  const st=chargeStats();
+  return `<div class="card kpi"><div class="eyebrow">קוט״ש ל־100 ק״מ</div><div class="v">${st&&st.avg?nf1.format(st.avg):'—'}${short?'':'<small>ממוצע</small>'}</div><div class="d">${st&&st.avg?(short?'ממוצע':`${st.n} טעינות`):'אחרי 2 טעינות עם ק״מ'}</div>${!short&&st&&st.series.length>1?spark(st.series.slice(-10).map(x=>x.kwh100)):''}</div>`;
+}
+
+// the floating button: charging for an electric car
+const _arEv=afterRender;afterRender=function(){_arEv();const f=document.querySelector('.fab');if(!f)return;const ev=isEV(S.car);
+  if(f.dataset.ev===String(ev))return;f.dataset.ev=String(ev);f.dataset.act=ev?'chargeForm':'fuelQuick';
+  f.innerHTML=`${I(ev?'battery':'fuel')}<span>${ev?'טעינה':'תדלוק'}</span>`;f.setAttribute('aria-label',ev?'טעינה חדשה':'תדלוק חדש');};
+
+/* ===== 089-share-car.js ===== */
+/* ---------- sharing a car with one more person ----------
+   The owner sends an invite link. The other person opens it in the app (signed in to their own account) and accepts.
+   Both then see and add fill-ups, services, expenses and reminders of that car. The data stays in the owner's account. */
+const ownCars=()=>S.cars.filter(c=>!c.shared);
+const shareInfo=c=>c&&window.cjShares?window.cjShares.info(c.id):null;
+
+function shareBlock(){
+  const c=S.car;if(!c||c.example||c.temp||!window.cjShares)return '';
+  const i=shareInfo(c);
+  const txt=!i?'משתפים את הרכב עם בן או בת זוג או בן משפחה. שניכם רואים ומוסיפים תדלוקים, טיפולים והוצאות.'
+    :i.role==='member'?`${i.other?esc(i.other):'הבעלים'} שיתף איתך את הרכב.`
+    :i.pending?'נשלחה הזמנה, ועוד לא אושרה.':`משותף עם ${esc(i.other||'אדם נוסף')}.`;
+  return `<div class="car-share"><div class="eyebrow" style="margin-bottom:6px">שיתוף</div><p class="small muted" style="margin:0 0 8px">${txt}</p>
+    <button type="button" class="btn block" data-act="shareCar">${I('link')}${!i?'שיתוף הרכב עם אדם נוסף':i.role==='member'?'יציאה מהשיתוף':i.pending?'שליחת ההזמנה שוב':'ניהול השיתוף'}</button></div>`;
+}
+
+async function shareCarSheet(){
+  const c=S.car;if(!c||!window.cjShares)return;
+  let i=shareInfo(c);
+  if(i&&(i.role==='member'||!i.pending)){
+    const mem=i.role==='member';
+    openModal(mem?'יציאה מהשיתוף':'שיתוף הרכב',`<div class="stack" style="gap:14px">
+      <p style="margin:0">${mem?`אחרי היציאה ה${esc(carName(c))} ייעלם מהיומן שלך. הרישומים נשארים אצל הבעלים, כולל מה שהוספת.`:`הרכב משותף עם <b dir="ltr">${esc(i.other||'')}</b>. אם תפסיק את השיתוף, הרכב ייעלם אצלו. כל הרישומים, כולל מה שהוא הוסיף, נשארים אצלך.`}</p>
+      <div class="formacts"><button class="btn primary" id="shOff" style="background:var(--crit);border-color:var(--crit)">${I('trash')}${mem?'יציאה מהשיתוף':'הפסקת השיתוף'}</button><button class="btn ghost" data-act="close">ביטול</button></div></div>`,root=>{
+      root.querySelector('#shOff').onclick=async e=>{busy(e.currentTarget,true);
+        try{await window.cjShares.remove(i.id);closeModal();
+          if(mem){const other=ownCars()[0];if(other)switchCar(other.id);}
+          if(window.cjRefresh)await window.cjRefresh();toast(mem?'יצאת מהשיתוף':'השיתוף הופסק');
+        }catch(x){busy(e.currentTarget,false);toast('הפעולה נכשלה, נסה שוב');}};
+    });
+    return;
+  }
+  openModal('שיתוף הרכב',`<div class="stack" style="gap:14px">
+    <p style="margin:0">שולחים קישור לאדם אחד נוסף. הוא נכנס עם החשבון שלו ביומן הרכב, מאשר, ומאותו רגע שניכם רואים ומוסיפים תדלוקים, טיפולים, הוצאות, תזכורות וביטוח של ה${esc(carName(c))}.</p>
+    <ul class="hlp"><li>הרישומים נשארים בחשבון שלך. אפשר להפסיק את השיתוף בכל רגע.</li><li>דוחות, פרטי הנהג והרכבים האחרים שלך לא משותפים.</li><li>הקישור טוב לשבעה ימים ולאדם אחד.</li></ul>
+    <div id="shOut" class="stack" style="gap:10px"></div>
+    <div class="formacts"><button class="btn primary" id="shMake">${I('link')}יצירת קישור הזמנה</button><button class="btn ghost" data-act="close">סגירה</button></div></div>`,root=>{
+    root.querySelector('#shMake').onclick=async e=>{const b=e.currentTarget;busy(b,true,'יוצר קישור…');
+      try{const r=await window.cjShares.invite(c.id);
+        if(!r||r.error){busy(b,false);toast(r&&r.error==='already_shared'?'הרכב כבר משותף':'לא הצלחנו ליצור קישור');return;}
+        const url=location.origin+location.pathname+'#join='+encodeURIComponent(r.token);
+        const msg=`הוספתי אותך לרכב ${carName(c)} ביומן הרכב. פותחים את הקישור ונכנסים לחשבון:\n${url}`;
+        b.hidden=true;
+        root.querySelector('#shOut').innerHTML=`<div class="field"><label for="shUrl">קישור ההזמנה</label><input type="text" id="shUrl" dir="ltr" readonly value="${esc(url)}"></div>
+          <div class="formacts" style="margin:0"><button class="btn primary" id="shCopy">${I('doc')}העתקה</button>${navigator.share?`<button class="btn" id="shSend">${I('send')}שליחה</button>`:''}</div>
+          <p class="small muted" style="margin:0">בתוקף עד ${fmtD(String(r.expires_at||'').slice(0,10))}.</p>`;
+        root.querySelector('#shCopy').onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('הקישור הועתק');}catch(x){root.querySelector('#shUrl').select();}};
+        const s=root.querySelector('#shSend');if(s)s.onclick=()=>navigator.share({text:msg}).catch(()=>{});
+        render();
+      }catch(x){busy(b,false);toast('לא הצלחנו ליצור קישור. בדוק את החיבור');}};
+  });
+}
+
+// opening an invite link
+async function joinShare(token){
+  if(!window.cjShares)return;
+  let p;try{p=await window.cjShares.preview(token);}catch(e){toast('לא הצלחנו לבדוק את ההזמנה');return;}
+  if(!p||p.error){toast(p&&p.error==='own'?'זה קישור ששלחת בעצמך. שלח אותו לאדם השני':p&&p.error==='expired'?'תוקף ההזמנה פג. בקש קישור חדש':p&&p.error==='used'?'ההזמנה כבר אושרה':'ההזמנה לא נמצאה');return;}
+  openModal('הזמנה לרכב משותף',`<div class="stack" style="gap:14px">
+    <p style="margin:0"><b dir="ltr">${esc(p.owner||'')}</b> מזמין אותך לרכב <b>${esc(p.name||'')}</b>.</p>
+    <p class="small muted" style="margin:0">תראה ותוסיף תדלוקים, טיפולים, הוצאות ותזכורות של הרכב. מה שתוסיף יישמר אצל הבעלים, והם יראו את כתובת המייל שלך.</p>
+    <div class="formacts"><button class="btn primary" id="jnOk">${I('check')}אישור והוספת הרכב</button><button class="btn ghost" data-act="close">לא עכשיו</button></div></div>`,root=>{
+    root.querySelector('#jnOk').onclick=async e=>{busy(e.currentTarget,true);
+      try{const r=await window.cjShares.accept(token);if(!r||!r.ok){busy(e.currentTarget,false);toast('האישור נכשל');return;}
+        closeModal();if(window.cjRefresh)await window.cjRefresh();switchCar('sh_'+r.id);toast(`${r.name||'הרכב'} נוסף ליומן שלך`);
+      }catch(x){busy(e.currentTarget,false);toast('האישור נכשל, נסה שוב');}};
+  });
+}
+// the token waits in this tab until the user is signed in and the data has loaded
+try{const m=location.hash.match(/^#join=([\w%-]+)/);if(m){sessionStorage.setItem('cj-join',decodeURIComponent(m[1]));history.replaceState(null,'',location.pathname);}}catch(e){}
+const _arShare=afterRender;afterRender=function(){_arShare();let tok=null;try{tok=sessionStorage.getItem('cj-join');}catch(e){}
+  if(tok&&window.cjSB&&S.ready.size>=COLS.length){try{sessionStorage.removeItem('cj-join');}catch(e){}setTimeout(()=>joinShare(tok),300);}};
+
+/* ===== 090-alerts.js ===== */
+/* ---------- nudges: fuel economy dropped, odometer not updated, insurance renewal ---------- */
+const NUDGE_X='cj-nudge-x';
+const nudgeOff=k=>{try{return (JSON.parse(localStorage.getItem(NUDGE_X)||'{}'))[k];}catch(e){return false;}};
+function nudgeHide(k){try{const o=JSON.parse(localStorage.getItem(NUDGE_X)||'{}');o[k]=Date.now();localStorage.setItem(NUDGE_X,JSON.stringify(o));}catch(e){}render();}
+
+// the last full fill-up gave at least 12% fewer km per liter than the ones before it
+function effDrop(){
+  if(!S.car||S.car.example)return null;
+  const e=fuelEff();if(e.length<4)return null;
+  const last=e[e.length-1];if(!last.date||daysBetween(last.date,today())>14)return null;
+  const prev=e.slice(-6,-1),base=prev.reduce((s,x)=>s+x.km,0)/prev.reduce((s,x)=>s+x.km/x.kmpl,0);
+  const pct=Math.round((1-last.kmpl/base)*100);
+  return pct>=12?{pct,id:last.id,last:last.kmpl,base}:null;
+}
+// when the odometer was last written down: the car itself, or any record with a reading
+function lastOdoDate(){
+  if(!S.car)return null;
+  const ds=[S.car.odoUpdatedAt,...S.fuel.filter(r=>n(r.odo)).map(r=>r.date),...S.service.filter(r=>n(r.odo)).map(r=>r.date)].filter(Boolean).sort();
+  return ds.length?ds[ds.length-1]:(S.car.createdAt?dstr(new Date(S.car.createdAt)):null);
+}
+function nudges(cls){
+  if(!S.car||S.car.example||S.car.temp)return '';
+  const out=[],c=cls||'';
+  const d=effDrop();
+  if(d&&!nudgeOff('eff:'+d.id))out.push(`<section class="banner warn ${c}"><span><b>הצריכה ירדה ב־${d.pct}%.</b> בתדלוק האחרון ${nf1.format(d.last)} ק״מ לליטר, לעומת ${nf1.format(d.base)} בדרך כלל. כדאי לבדוק לחץ אוויר בצמיגים.</span><span class="banner-acts"><button class="btn sm primary" data-act="effChecked" data-id="${d.id}">${I('tire')}בדקתי לחץ אוויר</button><button class="btn sm ghost" data-act="nudgeX" data-id="eff:${d.id}">הסתר</button></span></section>`);
+  const lo=lastOdoDate(),age=lo?daysBetween(lo,today()):0;
+  if(lo&&age>=45&&!nudgeOff('odo:'+lo))out.push(`<section class="banner ${c}"><span><b>הקילומטראז׳ לא עודכן ${age} ימים.</b> עדכון קצר שומר על התזכורות מדויקות.</span><span class="banner-acts"><button class="btn sm primary" data-act="odo">${I('gauge')}עדכון מד אוץ</button><button class="btn sm ghost" data-act="nudgeX" data-id="odo:${lo}">הסתר</button></span></section>`);
+  return out.join('');
+}
+async function effChecked(id){
+  const r=S.reminder.find(x=>x.kind==='check'&&/אוויר|צמיג/.test(x.title||''));
+  try{if(r)await markDone(r.id,odo(),today(),true);}catch(e){}
+  nudgeHide('eff:'+id);toast(r?'✓ לחץ האוויר נרשם כנבדק היום':'תודה. נמשיך לעקוב אחרי הצריכה');
+}
+
+/* insurance renewal: what to compare, and a ready message to send to agents or insurers */
+function insCompare(){
+  const p=S.paper.filter(x=>x.type==='insurance').sort((a,b)=>(b.end||'').localeCompare(a.end||''))[0]||{};
+  const c=S.car||{};
+  const covs=(p.coverages||[]).filter(x=>x&&x.title).map(x=>x.title);
+  const msg=[`שלום, אני מבקש הצעת מחיר לביטוח ${p.policyType||'רכב'}.`,
+    `הרכב: ${[c.make,c.model,c.year].filter(Boolean).join(' ')}${c.plate?`, מספר רישוי ${c.plate}`:''}.`,
+    p.end?`הביטוח הנוכחי מסתיים ב־${fmtD(p.end)}.`:'',
+    p.drivers?`נהגים: ${p.drivers}.`:'',
+    covs.length?`כיסויים שיש לי היום: ${covs.slice(0,8).join(', ')}.`:'',
+    n(p.premium)?`הפרמיה היום: ${money(p.premium)} לשנה.`:'',
+    'אשמח להצעה עם אותם כיסויים, ופירוט של ההשתתפות העצמית.'].filter(Boolean).join('\n');
+  const tips=['אותם כיסויים בדיוק, כדי להשוות תפוח לתפוח','גובה ההשתתפות העצמית בנזק עצמי, בצד ג׳ ובשמשות','מי רשאי לנהוג: גיל וותק הנהג הצעיר','רכב חלופי, גרירה ושירותי דרך','מוסכי הסדר או מוסך לבחירתך','הנחת היעדר תביעות: לבקש מהחברה הנוכחית אישור על עבר ביטוחי'];
+  openModal('השוואת הצעות לביטוח',`<div class="stack" style="gap:14px">
+    <p class="small muted" style="margin:0">${p.end?`הביטוח מסתיים ב־${fmtD(p.end)}. `:''}כדאי לבקש 2–3 הצעות ולהשוות לפני שהחברה מחדשת אוטומטית.</p>
+    <div><h3 style="margin:0 0 6px">מה להשוות</h3><ul class="hlp">${tips.map(t=>`<li>${t}</li>`).join('')}</ul></div>
+    <div class="field"><label for="icMsg">הודעה מוכנה לסוכן או לחברת ביטוח</label><textarea id="icMsg" rows="7">${esc(msg)}</textarea></div>
+    <div class="formacts"><button class="btn primary" id="icCopy">${I('doc')}העתקת ההודעה</button>${navigator.share?`<button class="btn" id="icShare">${I('send')}שליחה</button>`:''}<button class="btn ghost" data-act="close">סגירה</button></div>
+  </div>`,root=>{
+    const t=()=>root.querySelector('#icMsg').value;
+    root.querySelector('#icCopy').onclick=async()=>{try{await navigator.clipboard.writeText(t());toast('ההודעה הועתקה');}catch(e){root.querySelector('#icMsg').select();toast('סמן והעתק את ההודעה');}};
+    const sh=root.querySelector('#icShare');if(sh)sh.onclick=()=>navigator.share({text:t()}).catch(()=>{});
+  });
+}
+// opened from a notification
+try{if(location.hash==='#ins-compare'){history.replaceState(null,'',location.pathname+'#home');const t=setInterval(()=>{if(S.ready.size>=COLS.length){clearInterval(t);if(S.car)insCompare();}},300);setTimeout(()=>clearInterval(t),20000);}}catch(e){}
 })();

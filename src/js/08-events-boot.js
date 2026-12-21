@@ -9,6 +9,11 @@ document.addEventListener('click',e=>{
     case 'quick':quickSheet();break;
     case 'fuelForm':fuelForm(id);break;
     case 'fuelQuick':fuelQuick();break;
+    case 'chargeForm':chargeForm(id);break;
+    case 'effChecked':effChecked(id);break;
+    case 'nudgeX':nudgeHide(id);break;
+    case 'insCompare':insCompare();break;
+    case 'shareCar':closeModal();shareCarSheet();break;
     case 'serviceForm':serviceForm(id);break;
     case 'expenseForm':expenseForm(id);break;
     case 'remForm':remForm(null,b.dataset.kind);break;

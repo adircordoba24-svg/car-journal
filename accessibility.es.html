@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Declaración de accesibilidad · Diario del coche</title>
+<meta name="description" content="Declaración de accesibilidad del Diario del coche: qué es accesible, cómo usarlo y cómo contactarnos">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{--bg:#eef0f2;--surface:#fff;--fg:#16191e;--muted:#5d6570;--line:#d9dce1;--accent:#7d5f28;--todo:#fff4d6;--todo-ink:#6b4a00;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0f13;--surface:#141920;--fg:#ebe7df;--muted:#8d96a2;--line:#29313b;--accent:#cfb284;--todo:#3a2f12;--todo-ink:#f3d58c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 "IBM Plex Sans Hebrew","Heebo",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+  padding:calc(env(safe-area-inset-top,0px) + 24px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 48px) max(16px,env(safe-area-inset-left,0px))}
+main{max-width:720px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,5vw,44px)}
+header{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+header img{width:48px;height:48px;border-radius:14px}
+h1{font-family:"Bellefair",Georgia,serif;font-weight:400;font-size:clamp(30px,6vw,40px);margin:0;line-height:1.15;text-wrap:balance}
+h2{font-size:19px;font-weight:600;margin:32px 0 6px}
+p,li{max-width:65ch}
+ul{padding-inline-start:20px;margin:6px 0}
+.meta{color:var(--muted);font-size:14px;margin:4px 0 22px}
+a{color:var(--accent)}
+.back{display:inline-block;max-width:720px;margin:0 auto 16px;color:var(--accent);text-decoration:none;font-size:15px}
+.wrap{max-width:720px;margin:0 auto}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.langs{max-width:720px;margin:0 auto 12px;font-size:14px;color:var(--muted)}.langs a{color:var(--accent)}.langs a[aria-current]{color:var(--fg);font-weight:600;text-decoration:none}
+</style>
+</head>
+<body>
+<!--langs--><nav class="langs" aria-label="Language"><a href="accessibility.html?lang=he" lang="he">עברית</a> · <a href="accessibility.en.html" lang="en">English</a> · <a href="accessibility.es.html" lang="es" aria-current="page">Español</a></nav><!--/langs-->
+<div class="wrap"><a class="back" href="./">← Volver al Diario del coche</a></div>
+<main>
+<header><img src="icons/emblem.png" alt=""><h1>Declaración de accesibilidad</h1></header>
+<p class="meta">Última actualización: 21 de diciembre de 2026</p>
+<p>Queremos que todo el mundo pueda usar el Diario del coche, también las personas con discapacidad. Hemos trabajado para que la aplicación sea accesible según la norma israelí IS 5568, basada en las pautas WCAG 2.0 de nivel AA, y seguimos mejorándola.</p>
+
+<h2>Qué es accesible</h2>
+<ul>
+<li>La aplicación funciona con lectores de pantalla (VoiceOver en iPhone, TalkBack en Android, NVDA en el ordenador). Los botones que solo tienen un icono tienen una descripción de texto.</li>
+<li>Navegación completa con teclado: Tab y Mayús+Tab entre elementos, Intro para activar, Esc para cerrar una ventana.</li>
+<li>El contraste de colores cumple la norma, en modo oscuro y claro. La aplicación sigue el modo que configuraste en el móvil.</li>
+<li>Tamaño del texto: puedes ampliarlo hasta el 200% (en los ajustes del móvil o con Ctrl y + en el ordenador) sin que se corte el contenido.</li>
+<li>Si activaste «Reducir movimiento» en el móvil, la aplicación no tiene animaciones.</li>
+<li>Las zonas táctiles son suficientemente grandes y los mensajes de estado se leen en los lectores de pantalla.</li>
+<li>Entrada por voz: puedes registrar un repostaje, un mantenimiento o un gasto con una sola frase, sin escribir.</li>
+<li>La aplicación está disponible en hebreo, inglés y español. El idioma de la página y la dirección del texto siguen el idioma que elegiste, y los títulos siguen una jerarquía clara.</li>
+</ul>
+<p>Con cada actualización se revisan automáticamente todas las pantallas, en cuatro tamaños, en modo oscuro y claro: contraste, tamaño de los botones, texto cortado o superpuesto y una revisión de accesibilidad según las reglas WCAG (axe).</p>
+
+<h2>Qué aún no es totalmente accesible</h2>
+<ul>
+<li>Los recibos, pólizas y multas que fotografías son imágenes. Su contenido se puede leer en voz alta después de que el agente los lee y rellena los campos.</li>
+<li>Los gráficos de las pantallas de combustible y gastos se muestran como imágenes. Los mismos datos aparecen también como números y listas a su lado.</li>
+<li>El PDF del informe de historial es una imagen de las páginas. La misma información está disponible como texto en el enlace para el comprador y en la exportación de datos.</li>
+</ul>
+<p>Si encontraste un problema que no aparece aquí, nos gustaría saberlo.</p>
+
+<h2>Solicitudes de accesibilidad</h2>
+<p>Si algo no te resulta accesible o necesitas la información de otra forma, contáctanos:</p>
+<ul>
+<li><b>Coordinador de accesibilidad:</b> Adir Cordoba, responsable del servicio.</li>
+<li><b>En la aplicación:</b> «Mi cuenta» → «Comentarios y aviso de errores», e indica que es sobre accesibilidad.</li>
+</ul>
+<p>Ayuda indicar en qué pantalla estaba el problema, qué móvil o navegador usas y qué tecnología de apoyo. Te responderemos en 7 días laborables.</p>
+<p class="meta">Ver también: <a href="privacy.es.html">Política de privacidad</a> · <a href="terms.es.html">Condiciones de uso</a></p>
+<p class="meta">Esta es una traducción para tu comodidad. Si difiere de la versión en hebreo, prevalece la versión en hebreo.</p>
+</main>
+</body>
+</html>

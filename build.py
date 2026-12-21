@@ -73,5 +73,14 @@ tail = f"""
 </html>
 """
 html = head + markup + tail
+# pages outside the app that are translated by the same layer (the page the buyer opens)
+import re as _re
+_i18n = f'<!--i18n--><script>window.CJ_I18N_V={json.dumps(i18n_v)}</script><script src="i18n/core.js?v={tag(core)}"></script><!--/i18n-->'
+import subprocess as _sp, sys as _sys
+_sp.run([_sys.executable, str(root / "tools" / "legal_pages.py")], check=True)
+for _f in ["share.html"]:
+    _p = root / _f; _t = _p.read_text()
+    _n = _re.sub(r"<!--i18n-->.*?<!--/i18n-->", lambda m: _i18n, _t, flags=_re.S)
+    if _n != _t: _p.write_text(_n)
 (root / "index.html").write_text(html)
 print(f"languages: {sorted(i18n_v)} · built index.html {len(html)} · app.css {len(css)} · app.js {len(js)} ({len(parts)} parts)")

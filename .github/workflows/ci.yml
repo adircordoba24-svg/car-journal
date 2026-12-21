@@ -28,7 +28,7 @@ jobs:
       - name: Install the test browser
         run: npm install --no-save playwright@1.63.0 axe-core@4 && npx playwright install --with-deps chromium
       - name: Build, and check the built files were committed
-        run: python3 build.py && git diff --exit-code -- index.html app.js app.css i18n/
+        run: python3 build.py && git diff --exit-code -- index.html app.js app.css i18n/ share.html privacy*.html terms*.html accessibility*.html && test -z "$(git status --porcelain -- "*.html")"
       - name: Run the phone tests
         run: python3 tests/build-test-page.py && node tests/smoke.test.js
       - name: Visual checks (every screen, 4 sizes, dark and light)

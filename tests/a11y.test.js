@@ -22,6 +22,9 @@ const PAGES = [
   ["privacy", ROOT + "/privacy.html", async () => {}],
   ["terms", ROOT + "/terms.html", async () => {}],
   ["accessibility", ROOT + "/accessibility.html", async () => {}],
+  ["privacy-en", ROOT + "/privacy.en.html", async () => {}],
+  ["terms-es", ROOT + "/terms.es.html", async () => {}],
+  ["accessibility-en", ROOT + "/accessibility.en.html", async () => {}],
 ];
 (async () => {
   const browser = await chromium.launch();

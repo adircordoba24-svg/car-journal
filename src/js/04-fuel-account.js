@@ -1,5 +1,6 @@
 /* ---------- quick fuel: odometer, receipt, save ---------- */
 function fuelQuick(){
+  if(isEV(S.car))return chargeForm();
   const last=odo();
   const since=S.car?.odoUpdatedAt?Math.max(0,daysBetween(S.car.odoUpdatedAt,today())):0;
   const est=Math.round(last+kmPerDay()*since);
@@ -92,8 +93,9 @@ async function accountSheet(){
     <div class="acct-list">
       ${window.cjLangSelect?`<label class="acct-lang" for="acLang">${I('chat')}<span>שפה</span>${window.cjLangSelect('acLang')}</label>`:''}
       <button type="button" data-act="car">${I('edit')}פרטי הרכב</button>
-      <button type="button" data-act="cars">${I('car')}הרכבים שלי (${S.cars.length} מתוך ${MAX_CARS})</button>
+      <button type="button" data-act="cars">${I('car')}הרכבים שלי (${ownCars().length} מתוך ${MAX_CARS})</button>
       <button type="button" id="acPush">${I('bell')}<span id="acPushTxt">התראות לטלפון</span><span class="acct-state" id="acPushState"></span></button>
+      <button type="button" id="acMail">${I('send')}<span>סיכום חודשי במייל</span><span class="acct-state" id="acMailState"></span></button>
       <button type="button" data-act="feedback">${I('chat')}משוב ודיווח על תקלה</button>
       <button type="button" data-act="calendar">${I('cal')}חיבור ליומן גוגל או אייפון</button>
       <button type="button" id="acExport">${I('doc')}ייצוא כל הנתונים (קובץ גיבוי)</button>
@@ -114,9 +116,28 @@ async function accountSheet(){
     root.querySelector('#acOut').onclick=()=>A.signOut();
     if(A.isAdmin)A.isAdmin().then(ok=>{if(!ok)return;const l=root.querySelector('.acct-list');if(l&&!l.querySelector('.adm')){const a=document.createElement('a');a.className='adm';a.href='admin.html';a.innerHTML=I('chart')+'מסך מנהל';l.prepend(a);}});
     setupPushRow(root);
+    setupMailRow(root);
     root.querySelector('#acDel').onclick=()=>deleteAccountSheet();
   });
 }
+/* ---------- monthly summary by email: on unless the user turned it off ---------- */
+function setupMailRow(root){
+  const btn=root.querySelector('#acMail');if(!btn)return;
+  const prefs=()=>RAW.person.find(x=>x.id==='prefs')||{};
+  const paint=()=>{const on=prefs().monthlyEmail!==false,st=root.querySelector('#acMailState');if(st){st.textContent=on?'פעיל':'כבוי';st.className='acct-state'+(on?' on':'');}btn.setAttribute('aria-pressed',String(on));};
+  paint();
+  btn.onclick=async()=>{const p=prefs(),on=p.monthlyEmail!==false;
+    try{await setRec('person','prefs',Object.assign({},(({id,...o})=>o)(p),{monthlyEmail:!on}));paint();
+      if(on)toast('הסיכום החודשי במייל כובה');
+      else toastAct('בתחילת כל חודש יישלח אליך סיכום של ההוצאות והצריכה','שלח דוגמה',()=>mailSample(),null,7000);
+    }catch(e){toast('השמירה נכשלה');}};
+}
+async function mailSample(){
+  if(!window.cjMonthlyTest){toast('לא זמין כרגע');return;}
+  try{const r=await window.cjMonthlyTest();toast(r&&r.mailed?'נשלח מייל לדוגמה. בדוק את תיבת הדואר':r&&r.error==='too_many'?'אפשר לשלוח עד 3 דוגמאות ביום':'שליחת מיילים עוד לא הופעלה בשרת');}
+  catch(e){toast('השליחה נכשלה, נסה שוב');}
+}
+
 /* ---------- phone notifications ---------- */
 async function setupPushRow(root){
   const P=window.cjPush,btn=root.querySelector('#acPush');if(!btn)return;
