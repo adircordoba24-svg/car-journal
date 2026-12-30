@@ -604,6 +604,8 @@
 "הסוכן עוד לא מחובר: חסר מפתח API בשרת.": "El agente aún no está conectado: falta una clave de API en el servidor.",
 "הסוכן עוד לא מחובר: חסר מפתח API בשרת. אפשר למלא ידנית.": "El agente aún no está conectado: falta una clave de API en el servidor. Puedes rellenarlo a mano.",
 "הסוכן עונה על שאלות וגם": "El agente responde preguntas y además",
+"הסוכן לא זמין כרגע בגלל תקלה אצלנו, ואנחנו מטפלים בה. בינתיים אפשר למלא ידנית.": "El agente no está disponible ahora por un problema nuestro y lo estamos solucionando. Mientras tanto, puedes rellenarlo a mano.",
+"המסמך ארוך מדי לקריאה אוטומטית. אפשר למלא ידנית.": "El documento es demasiado largo para leerlo automáticamente. Puedes rellenarlo a mano.",
 "הסוכן עמוס כרגע. נסה שוב בעוד דקה.": "El agente está ocupado ahora. Inténtalo de nuevo en un minuto.",
 "הסוכן קורא את הדוח…": "El agente está leyendo la multa…",
 "הסוכן קורא את הפוליסה ומסביר אותה בשפה פשוטה": "El agente está leyendo la póliza y explicándola en lenguaje sencillo",

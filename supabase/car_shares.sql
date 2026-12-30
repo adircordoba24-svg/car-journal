@@ -110,6 +110,8 @@ begin
   return old;
 end $$;
 drop trigger if exists car_shares_cleanup on public.docs;
+-- it only runs as a trigger, so nobody may call it from outside
+revoke all on function public.car_shares_cleanup() from public, anon, authenticated;
 create trigger car_shares_cleanup after delete on public.docs for each row execute function public.car_shares_cleanup();
 
 -- monthly summary: 1st of every month, 07:00 UTC (09:00 in Israel in winter)

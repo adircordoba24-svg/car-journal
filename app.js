@@ -700,6 +700,8 @@ function aiErr(e,fallback){const c=e&&e.code;
   if(c==='invalid_json')return 'הסוכן החזיר תשובה לא תקינה. נסה שוב.';
   if(c==='quota_exceeded')return e.kind==='receipt'?'נגמרו צילומי הקבלות לחודש הזה. אפשר למלא ידנית, והמכסה מתחדשת ב־1 לחודש.':e.kind==='analysis'?'נגמרו הניתוחים לחודש הזה. המכסה מתחדשת ב־1 לחודש.':'נגמרה מכסת השיחות לחודש הזה. המכסה מתחדשת ב־1 לחודש.';
   if(window.cjReport&&c!=='cancelled')window.cjReport('ai: '+(c||'')+' '+String(e&&e.message||e).slice(0,300),'ai');
+  if(c==='service_down')return 'הסוכן לא זמין כרגע בגלל תקלה אצלנו, ואנחנו מטפלים בה. בינתיים אפשר למלא ידנית.';
+  if(c==='too_long')return 'המסמך ארוך מדי לקריאה אוטומטית. אפשר למלא ידנית.';
   return fallback||'לא הצלחתי לקרוא את הקבלה. אפשר למלא ידנית.';}
 function fuelForm(id,pre,file){
   const r=id?S.fuel.find(x=>x.id===id):Object.assign({date:today(),odo:'',full:true},pre||{});
@@ -957,7 +959,7 @@ async function runInsight(btn){
   try{
     const res=await sample(prompt,{modelTier:'complex',cache:{gcTime:6*3600e3},onText:({text})=>{box.innerHTML=mdLite(text);}});
     lastInsight=mdLite(res.text);box.innerHTML=lastInsight;
-  }catch(e){box.innerHTML=`<span class="muted">${e?.code==='missing_api_key'?'האנליסט עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה לפנות ל־Claude.':e?.code==='rate_limited'?'הגעת למגבלת השימוש. נסה שוב מאוחר יותר.':e?.code==='quota_exceeded'?aiErr(e,''):'הניתוח לא הצליח. נסה שוב.'}</span>`;}
+  }catch(e){box.innerHTML=`<span class="muted">${e?.code==='missing_api_key'?'האנליסט עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה לפנות ל־Claude.':e?.code==='rate_limited'?'הגעת למגבלת השימוש. נסה שוב מאוחר יותר.':['quota_exceeded','service_down'].includes(e?.code)?aiErr(e,''):'הניתוח לא הצליח. נסה שוב.'}</span>`;}
   finally{insightBusy=false;busy(btn,false);}
 }
 async function runPlan(btn){
@@ -1294,12 +1296,13 @@ async function readDoc(id,blobs,type){
   const ins=type==='insurance';
   openModal(ins?'קורא את הפוליסה':'קורא את הרישיון',`<div class="docread"><span class="spin" style="width:28px;height:28px"></span><b>${ins?'הסוכן קורא את הפוליסה ומסביר אותה בשפה פשוטה':'הסוכן קורא את הרישיון'}</b><span class="small muted">${ins?'זה יכול לקחת עד דקה.':'כמה שניות.'}</span></div>`);
   try{
-    const ask=imgs=>sample.json(ins?policyPrompt():licensePrompt(),{images:imgs,modelTier:'default',maxTokens:ins?6000:800,purpose:ins?'document':'scan'});
+    const ask=imgs=>sample.json(ins?policyPrompt():licensePrompt(),{images:imgs,modelTier:'default',maxTokens:ins?8000:800,purpose:ins?'document':'scan'});
     let raw;
     try{raw=await ask(blobs);}
     catch(e1){
       // the PDF could not be read as is: turn its pages into pictures and try once more
-      if(e1&&e1.code==='quota_exceeded'||!blobs.some(b=>b.type==='application/pdf'))throw e1;
+      // (not when the quota is over, the service is down or the answer was too long: a second try would fail the same way)
+      if(e1&&['quota_exceeded','service_down','too_long'].includes(e1.code)||!blobs.some(b=>b.type==='application/pdf'))throw e1;
       if(window.cjReport)window.cjReport('doc-pdf-native: '+(e1&&(e1.code||e1.message)),'docs');
       raw=await ask(await pdfToImages(blobs.find(b=>b.type==='application/pdf'),8));
     }
@@ -1807,7 +1810,7 @@ async function sendChat(q){
     const html=mdLite(res.text||'');if(bubble)bubble.innerHTML=html;
     chatLog.push({role:'assistant',content:res.text||'',html});
     if(AGENT_NAV){const nv=AGENT_NAV;AGENT_NAV=null;setTimeout(nv,700);}
-  }catch(e){const t=e?.code==='missing_api_key'?'הסוכן עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='rate_limited'?'הגעת למגבלת השימוש, נסה שוב בעוד כמה דקות.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה.':e?.code==='quota_exceeded'?aiErr(e,''):'משהו השתבש. נסה לשאול שוב.';if(bubble)bubble.innerHTML=t;chatLog.pop();}
+  }catch(e){const t=e?.code==='missing_api_key'?'הסוכן עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='rate_limited'?'הגעת למגבלת השימוש, נסה שוב בעוד כמה דקות.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה.':['quota_exceeded','service_down'].includes(e?.code)?aiErr(e,''):'משהו השתבש. נסה לשאול שוב.';if(bubble)bubble.innerHTML=t;chatLog.pop();}
   finally{chatBusy=false;}
 }
 
@@ -3116,7 +3119,7 @@ ${hist}
         await updRec('reminder',r.id,{estimate:{src:'ai',at:today(),low:Math.round(lo),high:Math.round(hi),items:(Array.isArray(res.items)?res.items:[]).slice(0,8).map(it=>({name:String(it.name||'').slice(0,80),low:n(it.low),high:n(it.high)})),note:String(res.note||'').slice(0,240),tips:(Array.isArray(res.tips)?res.tips:[]).slice(0,3).map(t=>String(t).slice(0,120))}});
         r.estimate={src:'ai',at:today(),low:lo,high:hi,items:res.items,note:res.note,tips:res.tips};
         closeModal();estimateSheet(id);
-      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+      }catch(err){busy(b,false);toast(err&&['quota_exceeded','service_down'].includes(err.code)?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
   });
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="estimate"]');if(b)estimateSheet(b.dataset.id);});
@@ -3364,7 +3367,7 @@ function valuationSheet(){
         const lo=n(res&&res.low),hi=n(res&&res.high);if(!lo||!hi||hi<lo)throw new Error('bad');
         ai={at:today(),low:Math.round(lo/500)*500,high:Math.round(hi/500)*500,note:String(res.note||'').slice(0,260)};await updRec('garage',c.id,{valueAI:ai}).catch(()=>{});
         busy(b,false);draw(root);
-      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+      }catch(err){busy(b,false);toast(err&&['quota_exceeded','service_down'].includes(err.code)?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
   });
 }
 function accidentsSheet(){

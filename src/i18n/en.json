@@ -603,6 +603,8 @@
 "הסוכן עוד לא מחובר: חסר מפתח API בשרת.": "The agent isn't connected yet: the server is missing an API key.",
 "הסוכן עוד לא מחובר: חסר מפתח API בשרת. אפשר למלא ידנית.": "The agent isn't connected yet: the server is missing an API key. You can fill it in manually.",
 "הסוכן עונה על שאלות וגם": "The agent answers questions and also",
+"הסוכן לא זמין כרגע בגלל תקלה אצלנו, ואנחנו מטפלים בה. בינתיים אפשר למלא ידנית.": "The agent is unavailable right now because of a problem on our side, and we are fixing it. You can fill it in manually for now.",
+"המסמך ארוך מדי לקריאה אוטומטית. אפשר למלא ידנית.": "The document is too long to read automatically. You can fill it in manually.",
 "הסוכן עמוס כרגע. נסה שוב בעוד דקה.": "The agent is busy right now. Try again in a minute.",
 "הסוכן קורא את הדוח…": "The agent is reading the ticket…",
 "הסוכן קורא את הפוליסה ומסביר אותה בשפה פשוטה": "The agent is reading the policy and explaining it in plain language",
