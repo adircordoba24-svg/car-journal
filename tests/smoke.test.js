@@ -69,6 +69,12 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   await p.setInputFiles("#qfFile", IMG); ok(await until(p, () => document.querySelector(".pump")), "fuel pump animation while reading"); await p.keyboard.press("Escape"); await p.waitForTimeout(1200);
   ok(!errors.some((e) => /qfT|qfMore/.test(e)), "closing quick fuel while reading is safe", errors);
 
+  // the server's AI key was refused: say so plainly, and leave the form open to fill in by hand
+  await p.evaluate(() => { window.__mode = "badkey"; });
+  await p.click(".m-act.primary"); await p.waitForTimeout(300); await p.setInputFiles("#qfFile", IMG);
+  ok(await until(p, () => /תקלה אצלנו/.test(document.body.innerText) && document.querySelector("#qfMore").open), "refused AI key: clear message and manual entry");
+  await p.evaluate(() => { window.__mode = ""; }); await p.keyboard.press("Escape"); await p.waitForTimeout(500);
+
   console.log("offline");
   await p.evaluate(() => { window.__offline = true; }); await p.context().setOffline(true);
   await p.click(".m-act.primary"); await p.waitForTimeout(300);
@@ -188,6 +194,12 @@ const ok = (cond, name, extra) => { if (cond) { passed++; console.log("  ✓ " +
   await p.click("[data-act=docUp][data-type=insurance]"); await p.waitForTimeout(300); await p.setInputFiles("#duFile", PDF); await p.click("#duGo"); await p.waitForTimeout(2200);
   ok((await p.evaluate(() => document.querySelectorAll(".cov").length)) >= 3, "policy coverages are shown");
   ok(!(await overflow(p)), "no sideways scroll: documents");
+  // an answer cut at the token limit: one call only (no second paid try) and a clear message
+  await p.evaluate(() => { window.__mode = "cut"; });
+  await p.click("[data-act=docUp][data-type=insurance]"); await p.waitForTimeout(300); await p.setInputFiles("#duFile", PDF); await p.click("#duGo");
+  ok(await until(p, () => /ארוך מדי/.test(document.querySelector("#toast").textContent)), "policy too long: clear message");
+  ok(await p.evaluate(() => { const c = __calls.filter((x) => x[0] === "ai-cut"); return c.length === 1 && c[0][1] === 8000; }), "policy too long: asked once, with room for a long answer", await p.evaluate(() => __calls.filter((x) => x[0] === "ai-cut")));
+  await p.evaluate(() => { window.__mode = ""; }); await p.keyboard.press("Escape"); await p.waitForTimeout(500);
 
   console.log("backup and restore");
   await p.click('[data-nav="home"]'); await p.waitForTimeout(300); await p.click("#acctBtn"); await p.waitForTimeout(300);

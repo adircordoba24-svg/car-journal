@@ -516,6 +516,8 @@
         else if (j && j.error === "quota_exceeded") { code = "quota_exceeded"; msg = j.kind || ""; }
         else if (j && j.error && j.error.type === "rate_limit_error") code = "rate_limited";
         else if (j && j.error && j.error.type === "overloaded_error") code = "rate_limited";
+        // the server's key was refused or its credit ran out: nothing the user can fix by trying again
+        else if (j && j.error && (/^(authentication|permission|billing)_error$/.test(j.error.type) || /credit balance/i.test(j.error.message || ""))) code = "service_down";
         if (j && j.error && j.error.message) msg = j.error.message;
       } catch (e) {}
       throw { code: code, message: msg, kind: code === "quota_exceeded" ? msg : undefined };
@@ -586,7 +588,7 @@
     var r = await sample(input, Object.assign({}, opts, { system: "Respond with a single valid JSON value only. No prose and no code fences.", maxTokens: (opts && opts.maxTokens) || 2500 }));
     var t = r.text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     try { return JSON.parse(t); }
-    catch (e) { var m = t.match(/[\[{][\s\S]*[\]}]/); if (m) return JSON.parse(m[0]); throw { code: "invalid_json", message: "bad json" }; }
+    catch (e) { var m = t.match(/[\[{][\s\S]*[\]}]/); if (m) { try { return JSON.parse(m[0]); } catch (e2) {} } throw r.truncated ? { code: "too_long", message: "answer cut at the token limit" } : { code: "invalid_json", message: "bad json" }; }
   };
   sample.limits = async function () { return { images: { maxCount: 5, mediaTypes: ["image/jpeg", "image/png", "image/webp", "image/gif"] } }; };
 

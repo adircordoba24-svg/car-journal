@@ -97,7 +97,7 @@ function valuationSheet(){
         const lo=n(res&&res.low),hi=n(res&&res.high);if(!lo||!hi||hi<lo)throw new Error('bad');
         ai={at:today(),low:Math.round(lo/500)*500,high:Math.round(hi/500)*500,note:String(res.note||'').slice(0,260)};await updRec('garage',c.id,{valueAI:ai}).catch(()=>{});
         busy(b,false);draw(root);
-      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+      }catch(err){busy(b,false);toast(err&&['quota_exceeded','service_down'].includes(err.code)?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
   });
 }
 function accidentsSheet(){

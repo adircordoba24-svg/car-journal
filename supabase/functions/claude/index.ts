@@ -59,8 +59,14 @@ Deno.serve(async (req) => {
   }
   const remaining = await q.json().catch(() => null);
 
+  // a call that failed on our side (bad key, no credit, outage) must not use up the user's monthly quota
+  const refund = async () => {
+    if (typeof remaining !== "number" || remaining < 0) return; // unlimited accounts are not counted
+    try { await fetch(`${url}/rest/v1/rpc/ai_refund`, { method: "POST", headers: { apikey: sk, Authorization: `Bearer ${sk}`, "Content-Type": "application/json" }, body: JSON.stringify({ p_user: user.id, p_kind: kind }) }); } catch (_) { /* never blocks the answer */ }
+  };
+
   const model = MODELS[body.tier] ?? MODELS.sonnet;
-  const payload: Record<string, unknown> = { model, max_tokens: Math.min(Number(body.max_tokens) || 1500, body.tier === "opus" ? 8000 : 3000), messages: body.messages };
+  const payload: Record<string, unknown> = { model, max_tokens: Math.min(Number(body.max_tokens) || 1500, body.tier === "opus" || kind === "analysis" ? 8000 : 3000), messages: body.messages };
   if (typeof body.system === "string") payload.system = body.system;
   if (Array.isArray(body.tools) && body.tools.length) payload.tools = body.tools.slice(0, 12);
   // quick scans (receipts, tickets, licenses) just copy fields: no up-front thinking, low effort = faster and cheaper.
@@ -76,13 +82,20 @@ Deno.serve(async (req) => {
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify(p),
   });
-  let r = await call(payload);
-  let text = await r.text();
-  if (lean && r.status === 400 && /thinking|output_config|effort|cache_control/i.test(text)) {
-    delete payload.thinking; delete payload.output_config;   // the lean settings were refused: plain request
-    if (Array.isArray(payload.system)) payload.system = (payload.system as any[])[0].text;
-    r = await call(payload); text = await r.text();
+  let r: Response, text: string;
+  try {
+    r = await call(payload);
+    text = await r.text();
+    if (lean && r.status === 400 && /thinking|output_config|effort|cache_control/i.test(text)) {
+      delete payload.thinking; delete payload.output_config;   // the lean settings were refused: plain request
+      if (Array.isArray(payload.system)) payload.system = (payload.system as any[])[0].text;
+      r = await call(payload); text = await r.text();
+    }
+  } catch (_) {
+    await refund();
+    return json({ error: { type: "api_error", message: "ai_unreachable" } }, 502);
   }
+  if (!r.ok) await refund();
   // what this action really cost (admin-only table ai_calls)
   try {
     const u = r.ok ? (JSON.parse(text).usage || {}) : {};

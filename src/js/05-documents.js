@@ -114,12 +114,13 @@ async function readDoc(id,blobs,type){
   const ins=type==='insurance';
   openModal(ins?'קורא את הפוליסה':'קורא את הרישיון',`<div class="docread"><span class="spin" style="width:28px;height:28px"></span><b>${ins?'הסוכן קורא את הפוליסה ומסביר אותה בשפה פשוטה':'הסוכן קורא את הרישיון'}</b><span class="small muted">${ins?'זה יכול לקחת עד דקה.':'כמה שניות.'}</span></div>`);
   try{
-    const ask=imgs=>sample.json(ins?policyPrompt():licensePrompt(),{images:imgs,modelTier:'default',maxTokens:ins?6000:800,purpose:ins?'document':'scan'});
+    const ask=imgs=>sample.json(ins?policyPrompt():licensePrompt(),{images:imgs,modelTier:'default',maxTokens:ins?8000:800,purpose:ins?'document':'scan'});
     let raw;
     try{raw=await ask(blobs);}
     catch(e1){
       // the PDF could not be read as is: turn its pages into pictures and try once more
-      if(e1&&e1.code==='quota_exceeded'||!blobs.some(b=>b.type==='application/pdf'))throw e1;
+      // (not when the quota is over, the service is down or the answer was too long: a second try would fail the same way)
+      if(e1&&['quota_exceeded','service_down','too_long'].includes(e1.code)||!blobs.some(b=>b.type==='application/pdf'))throw e1;
       if(window.cjReport)window.cjReport('doc-pdf-native: '+(e1&&(e1.code||e1.message)),'docs');
       raw=await ask(await pdfToImages(blobs.find(b=>b.type==='application/pdf'),8));
     }

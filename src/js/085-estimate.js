@@ -129,7 +129,7 @@ ${hist}
         await updRec('reminder',r.id,{estimate:{src:'ai',at:today(),low:Math.round(lo),high:Math.round(hi),items:(Array.isArray(res.items)?res.items:[]).slice(0,8).map(it=>({name:String(it.name||'').slice(0,80),low:n(it.low),high:n(it.high)})),note:String(res.note||'').slice(0,240),tips:(Array.isArray(res.tips)?res.tips:[]).slice(0,3).map(t=>String(t).slice(0,120))}});
         r.estimate={src:'ai',at:today(),low:lo,high:hi,items:res.items,note:res.note,tips:res.tips};
         closeModal();estimateSheet(id);
-      }catch(err){busy(b,false);toast(err&&err.code==='quota_exceeded'?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
+      }catch(err){busy(b,false);toast(err&&['quota_exceeded','service_down'].includes(err.code)?aiErr(err,'הגעת למכסה החודשית'):'הבדיקה לא הצליחה. נסה שוב.');}};
   });
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act="estimate"]');if(b)estimateSheet(b.dataset.id);});

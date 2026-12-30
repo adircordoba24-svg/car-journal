@@ -51,6 +51,8 @@ function aiErr(e,fallback){const c=e&&e.code;
   if(c==='invalid_json')return 'הסוכן החזיר תשובה לא תקינה. נסה שוב.';
   if(c==='quota_exceeded')return e.kind==='receipt'?'נגמרו צילומי הקבלות לחודש הזה. אפשר למלא ידנית, והמכסה מתחדשת ב־1 לחודש.':e.kind==='analysis'?'נגמרו הניתוחים לחודש הזה. המכסה מתחדשת ב־1 לחודש.':'נגמרה מכסת השיחות לחודש הזה. המכסה מתחדשת ב־1 לחודש.';
   if(window.cjReport&&c!=='cancelled')window.cjReport('ai: '+(c||'')+' '+String(e&&e.message||e).slice(0,300),'ai');
+  if(c==='service_down')return 'הסוכן לא זמין כרגע בגלל תקלה אצלנו, ואנחנו מטפלים בה. בינתיים אפשר למלא ידנית.';
+  if(c==='too_long')return 'המסמך ארוך מדי לקריאה אוטומטית. אפשר למלא ידנית.';
   return fallback||'לא הצלחתי לקרוא את הקבלה. אפשר למלא ידנית.';}
 function fuelForm(id,pre,file){
   const r=id?S.fuel.find(x=>x.id===id):Object.assign({date:today(),odo:'',full:true},pre||{});
@@ -308,7 +310,7 @@ async function runInsight(btn){
   try{
     const res=await sample(prompt,{modelTier:'complex',cache:{gcTime:6*3600e3},onText:({text})=>{box.innerHTML=mdLite(text);}});
     lastInsight=mdLite(res.text);box.innerHTML=lastInsight;
-  }catch(e){box.innerHTML=`<span class="muted">${e?.code==='missing_api_key'?'האנליסט עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה לפנות ל־Claude.':e?.code==='rate_limited'?'הגעת למגבלת השימוש. נסה שוב מאוחר יותר.':e?.code==='quota_exceeded'?aiErr(e,''):'הניתוח לא הצליח. נסה שוב.'}</span>`;}
+  }catch(e){box.innerHTML=`<span class="muted">${e?.code==='missing_api_key'?'האנליסט עוד לא מחובר: חסר מפתח API בשרת.':e?.code==='not_granted'?'הסוכן לא קיבל הרשאה לפנות ל־Claude.':e?.code==='rate_limited'?'הגעת למגבלת השימוש. נסה שוב מאוחר יותר.':['quota_exceeded','service_down'].includes(e?.code)?aiErr(e,''):'הניתוח לא הצליח. נסה שוב.'}</span>`;}
   finally{insightBusy=false;busy(btn,false);}
 }
 async function runPlan(btn){
